@@ -1,0 +1,6 @@
+# Android NDK для кросс-сборки. По умолчанию ожидается распакованный NDK
+# в соседнем каталоге ../ndk-dl/android-ndk-r26b (относительно корня репозитория).
+# Для другого расположения NDK правьте пути ниже (linker и --sysroot).
+[target.aarch64-linux-android]
+linker = "../ndk-dl/android-ndk-r26b/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++"
+rustflags = ["-C", "link-arg=--target=aarch64-linux-android33", "-C", "link-arg=--sysroot=../ndk-dl/android-ndk-r26b/toolchains/llvm/prebuilt/linux-x86_64/sysroot"]
