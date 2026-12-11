@@ -1,7 +1,28 @@
 # Реверс-инжиниринг `mfp-daemon` (Redmi K70 / HyperOS, vendor)
 
+> **English abstract.** This document is the full reverse-engineering
+> report of the stock `mfp-daemon` binary (Xiaomi, Redmi K70 /
+> HyperOS, VNDK 33) that the Rust rewrite in this repository is based
+> on; the body below is in Russian. It covers: HAL module loading
+> (`hw_get_module_by_vendor`, vendor scan order), the
+> `fingerprint_device` and `fingerprint_msg` layouts (function-pointer
+> offsets `+0x80..+0xd0`, message union at `+0x08`, HAT at `+0x10`),
+> all five HIDL interfaces and their transaction codes, the
+> `BiometricsFingerprint` dispatch (status machine, error/acquired
+> mapping, anti-mistouch), `FingerprintEngine`, the `FodEngineCore`
+> condition state machine (gxzwAnim/colorfade/powerMode/LocalHBM,
+> `checkFodTouchStatus`, PrePowerMode), display/touch/sensor
+> monitors, `IXiaomiFingerprint.extCmd` routing, MiSight events,
+> hwservicemanager registration quirks, and binder transport details.
+> Addresses are VAs in the PIE image (base 0) taken from the
+> mini-symbols in `.gnu_debugdata`. Key post-bringup corrections
+> discovered on a live device (callback-handle acquire, trailing
+> debugErrno in void replies, HAT as `hidl_array<uint8_t,69>`,
+> `'fdup'` forwarding `extCmd(cmd,param)`) are summarized in the
+> README and marked in the relevant sections below.
+
 Цель документа — всё, что установлено по бинарю, для переписывания на Rust
-(`mfp-daemon-rust/`). Адреса — VA в PIE-образе (image base 0), как в mini-symbols
+(`mfp-daemon-rs-vndk33/`). Адреса — VA в PIE-образе (image base 0), как в mini-symbols
 из секции `.gnu_debugdata`.
 
 ## 1. Идентичность файла

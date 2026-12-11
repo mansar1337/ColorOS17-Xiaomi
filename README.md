@@ -1,62 +1,91 @@
 # mfp-daemon-rs-vndk33
 
-Реверс-инжиниринг и переписывание на Rust демона
-`vendor/bin/hw/mfp-daemon` (Xiaomi, Redmi K70 / HyperOS, VNDK 33) —
-HIDL-сервиса отпечатка пальца (FOD) с Goodix HAL.
-Бинарник на устройстве по-прежнему называется `mfp-daemon`
-(тот же путь, юзер, SEPolicy-метка и init-rc, что у оригинала).
+A from-scratch Rust reimplementation of Xiaomi's `mfp-daemon`
+(`vendor/bin/hw/mfp-daemon`, Redmi K70 / vermeer, HyperOS, VNDK 33) —
+the HIDL fingerprint (under-display, FOD) daemon that talks to the
+Goodix HAL (`fingerprint.goodix_fod.so`).
 
-- **[ANALYSIS.md](ANALYSIS.md)** — полный разбор оригинала: загрузка HAL,
-  раскладка `fingerprint_device`/`fingerprint_msg`, все HIDL-интерфейсы,
-  FodEngine, мониторы дисплея/тача/сенсоров, quirks оригинала и
-  доказательства (адреса функций, оффсеты, таблицы маппингов).
-- **[src/](src/)** — вся логика на Rust: `main`, `openHal` + vendor-scan,
-  `BiometricsFingerprint` + `notify`, `FingerprintEngine` (anti-mistouch,
-  cloud-команды), `FodEngineCore`, `DisplayFeatureCtl`/монитор,
-  `TouchFeatureCtl`/монитор, сенсорный стек, `XiaomiFingerprint::extCmd`,
-  MiSight-события, файловый логгер `x_log`, dummy-сервисы.
-- **[shim/hidl_shim.cpp](shim/hidl_shim.cpp)** — тонкий C++-шим (~1300 строк):
-  сырой binder-транспорт (`/dev/hwbinder`), регистрация в
-  hwservicemanager, диспетчеризация транзакций 5 HIDL-интерфейсов в Rust,
-  outbound-клиенты (TouchFeature, SensorService, MiSight, framework-callback).
-  Никаких сгенерированных BnHw/BpHw классов — только Parcel-аксессоры
-  из libbinder/libhidlbase и ядерный binder-протокол.
+The on-device binary keeps the original name and service identity
+(`mfp-daemon`, same path, user, SELinux label and init-rc as the stock
+daemon), so it is a drop-in replacement.
 
-## Сборка
+## What it implements
 
-Хост-тесты (x86_64 Linux):
+All five HIDL services of the original daemon:
+
+- `android.hardware.biometrics.fingerprint@2.1::IBiometricsFingerprint` —
+  setNotify/preEnroll/enroll/postEnroll/getAuthenticatorId/cancel/
+  enumerate/remove/setActiveGroup/authenticate, plus the client
+  callbacks (onEnrolled/onAcquired/onAuthenticated/onError/onRemoved/
+  onEnumerate).
+- `vendor.xiaomi.hardware.fingerprintextension@1.0::IXiaomiFingerprint` —
+  `extCmd` forwarding and FodEngineCore condition updates
+  (gxzwAnim, colorfade, powerMode, fpState, lockout, light sensor).
+- `vendor.xiaomi.hardware.fx.tunnel@1.0::IMiFxTunnel` — dummy tunnel
+  service (setNotify/invokeCommand stubs, as in the original).
+- `IFingerprintSensorTest` and `IFingerprintNavigation` — dummy stubs.
+
+On top of that, the full FOD stack reimplemented from the original
+binary: `FingerprintEngine` (anti-mistouch, cloud commands),
+`FodEngineCore` state machine (LocalHBM modes, touch-enable logic,
+pre-power-mode), display/touch/sensor monitors, TouchFeature client,
+MiSight events and the file logger.
+
+## Architecture
+
+All logic lives in Rust; a thin C++ shim
+([`shim/hidl_shim.cpp`](shim/hidl_shim.cpp)) provides only the
+binder/HIDL transport (raw `/dev/hwbinder` protocol, hwservicemanager
+registration, transaction dispatch into Rust, outbound clients for
+TouchFeature/SensorService/MiSight/framework callbacks). No generated
+BnHw/BpHw classes are used — only Parcel helpers from
+libbinder/libhidlbase and the kernel binder protocol.
+
+- **[ANALYSIS.md](ANALYSIS.md)** — the full reverse-engineering report
+  of the original binary (HAL loading, `fingerprint_device` /
+  `fingerprint_msg` layouts, all HIDL interfaces, FodEngine, quirks),
+  with concrete addresses/offsets as evidence. The report body is in
+  Russian; see the English abstract at its top.
+- **[src/](src/)** — daemon logic in Rust.
+- **[shim/hidl_shim.cpp](shim/hidl_shim.cpp)** — C++ binder/HIDL shim.
+
+## Building
+
+Host tests (x86_64 Linux):
 
 ```sh
-cargo test            # 19 unit-тестов логики
+cargo test            # 19 unit tests
 ```
 
-Кросс-сборка под Android (нужен полный NDK; по умолчанию ожидается
-распакованный NDK r26b в соседнем каталоге `../ndk-dl/android-ndk-r26b`
-относительно корня репозитория — пути настроены в
-`.cargo/config.toml`, при другом расположении NDK правьте их там):
+Cross-compilation for Android (a full NDK is required — by default the
+repo expects an unpacked NDK r26b in the sibling directory
+`../ndk-dl/android-ndk-r26b` relative to the repository root; paths
+are configured in [`.cargo/config.toml`](.cargo/config.toml), adjust
+them if your NDK lives elsewhere):
 
 ```sh
 cargo build --target aarch64-linux-android --release
 # -> target/aarch64-linux-android/release/mfp-daemon
-#    PIE, ARM aarch64, Android API 33, stripped, ~530 КБ
+#    PIE, ARM aarch64, Android API 33, stripped, ~530 KB
 ```
 
-`build.rs` компилирует шим хостовым `aarch64-linux-gnu-g++`
-(переопределяется через `CXX`) и линкует против VNDK-библиотек
-прошивки (`system/system/lib64`, `vendor/lib64`, `odm/lib64`).
+`build.rs` compiles the shim with the host cross-compiler
+(`aarch64-linux-gnu-g++`, overridable via `CXX`) and links against the
+firmware's VNDK libraries (`system/system/lib64`, `vendor/lib64`,
+`odm/lib64`).
 
-## Деплой
+## Deployment
 
-Раздел vendor на устройстве — EROFS (неперемонтируемый), поэтому
-бинарь ставится KernelSU-модулем ([ksu-module/](ksu-module/)):
-`post-fs-data.sh` делает bind-mount нашего бинаря поверх
-`/vendor/bin/hw/mfp-daemon` (+ `remount,suid`, иначе init отклоняет
-переход домена на nosuid-источнике). Дальше сервис стартует обычным
-init-путём от оригинала: тот же юзер/группа, та же SEPolicy-метка
-(`u:r:vendor_mfp-daemon:s0`), тот же rc — политика доступа не тронута.
+The vendor partition is EROFS (not remountable), so the binary is
+installed as a KernelSU module ([`ksu-module/`](ksu-module/)):
+`post-fs-data.sh` bind-mounts it over `/vendor/bin/hw/mfp-daemon`
+(plus `remount,suid` — otherwise init denies the domain transition on
+a nosuid source). The service then starts through the original init
+path: same user/group, same SELinux label
+(`u:r:vendor_mfp-daemon:s0`), same rc — access policy untouched.
 
-Установка модуля на устройство (бинарь в `ksu-module/` — артефакт
-сборки, в git не хранится):
+Install on the device (the binary in `ksu-module/` is a build
+artifact and is not tracked in git):
 
 ```sh
 cp target/aarch64-linux-android/release/mfp-daemon ksu-module/mfp-daemon
@@ -66,71 +95,76 @@ adb shell chmod 755 /data/adb/modules/mfp_daemon_rs_vndk33/mfp-daemon /data/adb/
 adb reboot
 ```
 
-Оригинал сохранён: `/data/local/tmp/mfp-daemon.orig` на устройстве
-(sha256 `0624f8916bc03a1426e732c677ea8c283f128a44ef86aa40afddb6c9c5895747`)
-и в дампе прошивки (`vendor/bin/hw/mfp-daemon`). Откат: удалить модуль
-и перезагрузиться (`rm -rf /data/adb/modules/mfp_daemon_rs_vndk33`).
+The stock binary is preserved at `/data/local/tmp/mfp-daemon.orig` on
+the device (sha256
+`0624f8916bc03a1426e732c677ea8c283f128a44ef86aa40afddb6c9c5895747`)
+and in the firmware dump (`vendor/bin/hw/mfp-daemon`). Rollback:
+remove the module and reboot
+(`rm -rf /data/adb/modules/mfp_daemon_rs_vndk33`).
 
-## Проверено на устройстве (Redmi K70, vermeer, Enforcing)
+## Verified on device (Redmi K70, vermeer, SELinux Enforcing)
 
-- `cargo test` — 19/19.
-- Кросс-сборка PIE под `aarch64-linux-android`, API 33, ~535 КБ.
-- Запуск как штатный сервис `mfp-daemon` (system, домен
-  `vendor_mfp-daemon`): регистрация всех 5 HIDL-интерфейсов в
-  hwservicemanager (`lshal` показывает `DM,FC Y ... pid=<наш>` —
-  как у оригинала), framework подключается
-  (`FingerprintUpdateActiveUserClient ... success: true` в logcat,
-  вызовы setNotify/setActiveGroup/getAuthenticatorId/enumerate/extCmd).
-- Goodix HAL (`fingerprint.goodix_fod.so`) открывается и работает:
-  extCmd от фреймворка, enumerate (enrolledList), authenticate/cancel
-  через сырой клиент проходят без крашей демона.
-- Перезагрузка с модулем: bind-mount + suid-remount, сервис стартует
-  сам, Enforcing, framework подключается после загрузки.
+- `cargo test` — 19/19; cross-build PIE aarch64 Android API 33.
+- Registers all 5 HIDL interfaces in hwservicemanager (`lshal` shows
+  `DM,FC Y ... pid=<ours>`, same flags as the original); the framework
+  connects (`FingerprintUpdateActiveUserClient ... success: true`,
+  setNotify/setActiveGroup/getAuthenticatorId/enumerate/extCmd).
+- Goodix HAL (`fingerprint.goodix_fod.so`) opens and works: extCmd
+  from the framework, enumerate, authenticate/cancel.
+- Reboot with the module: bind-mount + suid remount, service starts
+  by itself under Enforcing, framework reconnects after boot.
+- Full physical cycle (2026-12-11): enrolling a new fingerprint
+  completes (`onEnrollResult(..., rem=0)`); authentication with both
+  enrolled fingers unlocks the screen with animation (HBM +
+  gxzwAnim + `onAuthenticated`); the scheduler returns to idle,
+  system_server stays stable (no FATAL in FingerprintHandler).
 
-Полный цикл с физическим пальцем проверен на устройстве (2026-12-11):
-- enroll нового отпечатка завершается (`onEnrollResult(..., rem=0)`),
-  authenticate обоими пальцами разблокирует экран с анимацией
-  (HBM + gxzwAnim + `onAuthenticated`), scheduler после операций idle,
-  system_server стабилен (нет FATAL в FingerprintHandler).
+### Fixes only discoverable on a live device
 
-Ключевые фиксы, найденные только на живом устройстве:
-- Callback handle из setNotify нужно `BC_ACQUIRE` в нашем binder-proc
-  (write-only ioctl, 8 байт `{BC_ACQUIRE, handle}`; предыдущий handle
-  — `BC_RELEASE`): без этого драйвер переиспользует номер хэндла после
-  уничтожения framework session adapter, и колбэки (onEnumerate…)
-  уходят в мёртвый узел — InternalCleanup висит, очередь операций
-  встаёт (enroll зависал на «checking for security issues»).
-- Reply на void-методы `authenticate`/`cancel` должен содержать
-  trailing int32 debugErrno после Status (как BnHw): Java Proxy
-  читает его безусловно, пустой reply → `HwBinder Error: (-61)` →
-  FATAL EXCEPTION IN SYSTEM PROCESS в FingerprintHandler.
-- HIDL `enroll` HAT — `hidl_array<uint8_t,69>`, читается через
-  `readBuffer(69)`, а не как hidl_vec (иначе HAT нулевой и DSP
-  отклоняет enroll с «hardware unavailable»).
-- `FodEngineCore::onMessageReceived('fdup')` форвардит `(cmd, param)`
-  из сообщения в `device->ext_cmd(cmd, param)`: на finger down/up
-  уходит `extCmd(1, 1|0)`, что запускает захват в GF_HAL
+- The callback handle from `setNotify` must be `BC_ACQUIRE`d in our
+  binder proc (8-byte write-only ioctl; the previous handle gets
+  `BC_RELEASE`): otherwise the driver reuses the handle number after
+  the framework destroys its session adapter, callbacks go to a dead
+  node, InternalCleanup hangs and the operation queue stalls
+  (enrollment stuck at "checking for security issues").
+- Replies to the void methods `authenticate`/`cancel` must carry the
+  trailing int32 debugErrno after the Status (as BnHw writes it): the
+  Java proxy reads it unconditionally; an empty reply crashes
+  system_server with `HwBinder Error: (-61)`.
+- The HIDL `enroll` HAT is a `hidl_array<uint8_t,69>` read via
+  `readBuffer(69)`, not a `hidl_vec` (otherwise the HAT is all zeros
+  and the DSP rejects enrollment with "hardware unavailable").
+- `FodEngineCore::onMessageReceived('fdup')` forwards `(cmd, param)`
+  from the message to `device->ext_cmd(cmd, param)`: finger down/up
+  sends `extCmd(1, 1|0)`, which triggers capture in GF_HAL
   (`customizedNotifyAcquiredInfo(1002/1003)` + `EventCenter::postEvent`).
-  Без этого HBM включается, но сканирования нет.
+  Without it HBM lights up but no scanning happens.
 
-## Структура репозитория
+## Repository structure
 
-- `src/` — Rust-логика демона (все модули: `biometrics`, `engine`,
-  `fod`, `touch`, `display`, `sensors`, `hal`, `hidl`, `xiaomi`,
-  `mievent`, `xlog`, `dummy`, `sys`, `main`).
-- `shim/hidl_shim.cpp` — тонкий C++ HIDL/binder-шим (см. выше).
-- `build.rs` — сборка шима хостовым кросс-компилятором, линковка
-  против VNDK-библиотек прошивки.
-- `ANALYSIS.md` — полный разбор оригинала (HAL, раскладки структур,
-  HIDL-интерфейсы, FodEngine, quirks) с доказательствами.
-- `ksu-module/` — KernelSU-модуль для установки на устройство
-  (`module.prop`, `post-fs-data.sh`; бинарь `mfp-daemon` — артефакт
-  сборки, добавляется копированием из `target/`).
-- `init/init.mfp-daemon.rc` — init-rc сервиса (тот же, что у оригинала).
-- `tools/rawget.c` — сырой binder-диагностический клиент
-  (get/list/enumerate/preauth/auth против живого демона).
-- `.cargo/config.toml` — кросс-линкер и sysroot NDK (API 33).
+- `src/` — daemon logic in Rust (`biometrics`, `engine`, `fod`,
+  `touch`, `display`, `sensors`, `hal`, `hidl`, `xiaomi`, `mievent`,
+  `xlog`, `dummy`, `sys`, `main`).
+- `shim/hidl_shim.cpp` — thin C++ HIDL/binder shim (see above).
+- `build.rs` — shim build (host cross-compiler), VNDK link flags.
+- `ANALYSIS.md` — full reverse-engineering report of the original
+  binary (HAL loading, struct layouts, HIDL interfaces, FodEngine,
+  quirks) with evidence.
+- `ksu-module/` — KernelSU module for on-device installation
+  (`module.prop`, `post-fs-data.sh`; the `mfp-daemon` binary is a
+  build artifact copied from `target/`).
+- `init/init.mfp-daemon.rc` — service init-rc (same as the original).
+- `tools/rawget.c` — raw-binder diagnostic client
+  (get/list/enumerate/preauth/auth against a live daemon).
+- `.cargo/config.toml` — cross linker and NDK sysroot (API 33).
 
-## Лицензия
+## License
 
-ISC, см. [LICENSE](LICENSE).
+ISC — see [LICENSE](LICENSE).
+
+## Disclaimer
+
+Independent reimplementation for research and interoperability,
+created by reverse-engineering the stock daemon binary. Not
+affiliated with Xiaomi or Goodix. Stock firmware binaries are not
+included in this repository.
