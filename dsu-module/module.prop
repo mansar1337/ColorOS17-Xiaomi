@@ -1,0 +1,6 @@
+id=coloros17_xiaomi_dsu_toggle
+name=ColorOS17 Xiaomi DSU toggle (default DSU / boot stock)
+version=1.0.0
+versionCode=1
+author=ColorOS17-Xiaomi
+description=Keeps the DSU image as the default boot target while in DSU (re-arms gsi_tool enable every boot). The module Action button toggles: in DSU it disables autoboot and reboots to stock; in stock it enables the DSU image and reboots into it. Install in either system.
