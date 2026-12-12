@@ -1,0 +1,6 @@
+id=mfp_daemon_rs_vndk33
+name=MFP Daemon (Rust rewrite, VNDK33)
+version=1.0.0
+versionCode=1
+author=mfp-daemon-rs-vndk33
+description=Rust rewrite of vendor.xiaomi fingerprint daemon (mfp-daemon). Bind-mounts over /vendor/bin/hw/mfp-daemon.
