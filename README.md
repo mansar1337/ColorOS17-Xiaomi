@@ -1,195 +1,81 @@
-# mfp-daemon-rs-vndk33
+# ColorOS17-Xiaomi — flash
 
-A from-scratch Rust reimplementation of Xiaomi's `mfp-daemon`
-(`vendor/bin/hw/mfp-daemon`, Redmi K70 / vermeer, HyperOS, VNDK 33) —
-the HIDL fingerprint (under-display, FOD) daemon that talks to the
-Goodix HAL (`fingerprint.goodix_fod.so`).
+Flashlight brightness-slider fix for running the ColorOS 17 DSU
+system image over the stock vermeer vendor. This branch contains
+only the flashlight topic; see `main` for the combined tree and
+`fod` / `aod` / `dt2w` branches for the other topics. Shared
+infrastructure (machine build config, DSU autoboot) is in the
+base commit.
 
-The on-device binary keeps the original name and service identity
-(`mfp-daemon`, same path, user, SELinux label and init-rc as the stock
-daemon), so it is a drop-in replacement.
+## The bug
 
-## What it implements
+ColorOS SystemUI's flashlight slider has 4 steps and passes the
+step **unscaled** to
+`CameraManager.turnOnTorchWithStrengthLevel(cameraId, step)`.
+Whether the slider exists at all depends on the OPlus camera
+vendor tag `com.oplus.flashStrengthEnable`; the Xiaomi CamX HAL
+does not publish it, so SystemUI falls back to the AOSP
+`strengthMaximumLevel` (100 on this device) and enables the
+slider anyway. The HAL then reads steps 1–4 as "1–4 of 100" and
+programs its minimum torch current (13 mA measured on
+`led:torch_0`) for every step — all four slider positions are
+equally dim.
 
-All five HIDL services of the original daemon:
-
-- `android.hardware.biometrics.fingerprint@2.1::IBiometricsFingerprint` —
-  setNotify/preEnroll/enroll/postEnroll/getAuthenticatorId/cancel/
-  enumerate/remove/setActiveGroup/authenticate, plus the client
-  callbacks (onEnrolled/onAcquired/onAuthenticated/onError/onRemoved/
-  onEnumerate).
-- `vendor.xiaomi.hardware.fingerprintextension@1.0::IXiaomiFingerprint` —
-  `extCmd` forwarding and FodEngineCore condition updates
-  (gxzwAnim, colorfade, powerMode, fpState, lockout, light sensor).
-- `vendor.xiaomi.hardware.fx.tunnel@1.0::IMiFxTunnel` — dummy tunnel
-  service (setNotify/invokeCommand stubs, as in the original).
-- `IFingerprintSensorTest` and `IFingerprintNavigation` — dummy stubs.
-
-On top of that, the full FOD stack reimplemented from the original
-binary: `FingerprintEngine` (anti-mistouch, cloud commands),
-`FodEngineCore` state machine (LocalHBM modes, touch-enable logic,
-pre-power-mode), display/touch/sensor monitors, TouchFeature client,
-MiSight events and the file logger.
-
-## Architecture
-
-All logic lives in Rust; a thin C++ shim
-([`shim/hidl_shim.cpp`](shim/hidl_shim.cpp)) provides only the
-binder/HIDL transport (raw `/dev/hwbinder` protocol, hwservicemanager
-registration, transaction dispatch into Rust, outbound clients for
-TouchFeature/SensorService/MiSight/framework callbacks). No generated
-BnHw/BpHw classes are used — only Parcel helpers from
-libbinder/libhidlbase and the kernel binder protocol.
-
-- **[ANALYSIS.md](ANALYSIS.md)** — the full reverse-engineering report
-  of the original binary (HAL loading, `fingerprint_device` /
-  `fingerprint_msg` layouts, all HIDL interfaces, FodEngine, quirks),
-  with concrete addresses/offsets as evidence. The report body is in
-  Russian; see the English abstract at its top.
-- **[src/](src/)** — daemon logic in Rust.
-- **[shim/hidl_shim.cpp](shim/hidl_shim.cpp)** — C++ binder/HIDL shim.
-
-## Building
-
-Host tests (x86_64 Linux):
+Confirm on device:
 
 ```sh
-cargo test            # 19 unit tests
+adb shell dumpsys media.camera | grep -A1 strengthMaximumLevel
+adb logcat -s CameraService   # move the slider: "changed to 1..4"
 ```
 
-Cross-compilation for Android (a full NDK is required — by default the
-repo expects an unpacked NDK r26b in the sibling directory
-`../ndk-dl/android-ndk-r26b` relative to the repository root; paths
-are configured in [`.cargo/config.toml`](.cargo/config.toml), adjust
-them if your NDK lives elsewhere):
+## The fix (`torchd/src/main.rs`)
+
+`torchd` registers an `ICameraServiceListener` with
+cameraserver over raw NDK binder — the same event stream
+SystemUI's TorchCallback uses. When a lit torch sits at a slider
+step (HAL level 1–4), it programs the PMIC torch channels behind
+`led:switch_0` (device-tree `qcom,led-mask` selects `led:torch_0`
+here; `max_brightness` = 450 mA ceiling, no Xiaomi derate table
+on this kernel) with a real current per step:
+
+| Slider step | Before | After |
+|:-----------:|:------:|:-----:|
+| 1 | 13 mA | **56 mA** |
+| 2 | 13 mA | **113 mA** |
+| 3 | 13 mA | **225 mA** |
+| 4 | 13 mA | **450 mA** |
+
+The curve halves from the sustained maximum (`450 × 2^(step−4)`),
+so nothing exceeds the thermal limit. cameraserver still reports
+step N, so the slider UI stays in sync. Levels 5–100 (other
+apps) are left to the HAL. Torch on/off stays with the HAL; the
+daemon never writes `0` to a brightness node (that detaches the
+camera driver's LED trigger until reboot). It re-checks the node
+briefly after writing because the HAL can land its own value a
+few milliseconds late, and it re-registers if cameraserver dies.
+
+Transaction codes (`addListener=5`, `setTorchMode=16`,
+`turnOnTorchWithStrengthLevel=17`, `getTorchStrengthLevel=18`;
+listener `onTorchStatusChanged=3`,
+`onTorchStrengthLevelChanged=4`) are pinned to this build's
+framework stubs — verified live on SDK 37.
+
+CLI (for testing): `torchd daemon | status | set <mA> |
+torch on [level] [hold_ms] | torch off | torch level`.
+Logs: `logcat -s torchd`.
+
+## Build / release
 
 ```sh
-cargo build --target aarch64-linux-android --release
-# -> target/aarch64-linux-android/release/mfp-daemon
-#    PIE, ARM aarch64, Android API 33, stripped, ~530 KB
+scripts/build-release.sh   # -> dist/flash-v1.1.0/ + coloros17-xiaomi-flash-odm.zip
 ```
 
-`build.rs` compiles the shim with the host cross-compiler
-(`aarch64-linux-gnu-g++`, overridable via `CXX`) and links against the
-firmware's VNDK libraries (`system/system/lib64`, `vendor/lib64`,
-`odm/lib64`).
+Artifacts: the `torchd` binary, its init rc, and an odm
+install kit (`odm/` tree with binary/rc plus `odm_file_contexts`
+/ `odm_fs_config` fragments). On the Xiaomi vendor the KernelSU
+module in `ksu-module/` overlays the same files into `/odm` and
+`service.sh` launches the daemon (with a restart loop).
 
-## Deployment
-
-The vendor partition is EROFS (not remountable), so the binary is
-installed as a KernelSU module ([`ksu-module/`](ksu-module/)):
-`post-fs-data.sh` bind-mounts it over `/vendor/bin/hw/mfp-daemon`
-(plus `remount,suid` — otherwise init denies the domain transition on
-a nosuid source). The service then starts through the original init
-path: same user/group, same SELinux label
-(`u:r:vendor_mfp-daemon:s0`), same rc — access policy untouched.
-
-Install on the device (the binary in `ksu-module/` is a build
-artifact and is not tracked in git):
-
-```sh
-cp target/aarch64-linux-android/release/mfp-daemon ksu-module/mfp-daemon
-adb shell mkdir -p /data/adb/modules/mfp_daemon_rs_vndk33
-adb push ksu-module/module.prop ksu-module/post-fs-data.sh ksu-module/mfp-daemon /data/adb/modules/mfp_daemon_rs_vndk33/
-adb shell chmod 755 /data/adb/modules/mfp_daemon_rs_vndk33/mfp-daemon /data/adb/modules/mfp_daemon_rs_vndk33/post-fs-data.sh
-adb reboot
-```
-
-The stock binary is preserved at `/data/local/tmp/mfp-daemon.orig` on
-the device (sha256
-`0624f8916bc03a1426e732c677ea8c283f128a44ef86aa40afddb6c9c5895747`)
-and in the firmware dump (`vendor/bin/hw/mfp-daemon`). Rollback:
-remove the module and reboot
-(`rm -rf /data/adb/modules/mfp_daemon_rs_vndk33`).
-
-## Verified on device (Redmi K70, vermeer, SELinux Enforcing)
-
-- `cargo test` — 19/19; cross-build PIE aarch64 Android API 33.
-- Registers all 5 HIDL interfaces in hwservicemanager (`lshal` shows
-  `DM,FC Y ... pid=<ours>`, same flags as the original); the framework
-  connects (`FingerprintUpdateActiveUserClient ... success: true`,
-  setNotify/setActiveGroup/getAuthenticatorId/enumerate/extCmd).
-- Goodix HAL (`fingerprint.goodix_fod.so`) opens and works: extCmd
-  from the framework, enumerate, authenticate/cancel.
-- Reboot with the module: bind-mount + suid remount, service starts
-  by itself under Enforcing, framework reconnects after boot.
-- Full physical cycle (2026-12-11): enrolling a new fingerprint
-  completes (`onEnrollResult(..., rem=0)`); authentication with both
-  enrolled fingers unlocks the screen with animation (HBM +
-  gxzwAnim + `onAuthenticated`); the scheduler returns to idle,
-  system_server stays stable (no FATAL in FingerprintHandler).
-
-### Fixes only discoverable on a live device
-
-- The callback handle from `setNotify` must be `BC_ACQUIRE`d in our
-  binder proc (8-byte write-only ioctl; the previous handle gets
-  `BC_RELEASE`): otherwise the driver reuses the handle number after
-  the framework destroys its session adapter, callbacks go to a dead
-  node, InternalCleanup hangs and the operation queue stalls
-  (enrollment stuck at "checking for security issues").
-- Replies to the void methods `authenticate`/`cancel` must carry the
-  trailing int32 debugErrno after the Status (as BnHw writes it): the
-  Java proxy reads it unconditionally; an empty reply crashes
-  system_server with `HwBinder Error: (-61)`.
-- The HIDL `enroll` HAT is a `hidl_array<uint8_t,69>` read via
-  `readBuffer(69)`, not a `hidl_vec` (otherwise the HAT is all zeros
-  and the DSP rejects enrollment with "hardware unavailable").
-- `FodEngineCore::onMessageReceived('fdup')` forwards `(cmd, param)`
-  from the message to `device->ext_cmd(cmd, param)`: finger down/up
-  sends `extCmd(1, 1|0)`, which triggers capture in GF_HAL
-  (`customizedNotifyAcquiredInfo(1002/1003)` + `EventCenter::postEvent`).
-  Without it HBM lights up but no scanning happens.
-
-## Repository structure
-
-- `src/` — daemon logic in Rust (`biometrics`, `engine`, `fod`,
-  `touch`, `display`, `sensors`, `hal`, `hidl`, `xiaomi`, `mievent`,
-  `xlog`, `dummy`, `sys`, `main`).
-- `shim/hidl_shim.cpp` — thin C++ HIDL/binder shim (see above).
-- `build.rs` — shim build (host cross-compiler), VNDK link flags.
-- `ANALYSIS.md` — full reverse-engineering report of the original
-  binary (HAL loading, struct layouts, HIDL interfaces, FodEngine,
-  quirks) with evidence.
-- `ksu-module/` — KernelSU module for on-device installation
-  (`module.prop`, `post-fs-data.sh`; the `mfp-daemon` binary is a
-  build artifact copied from `target/`).
-- `init/init.mfp-daemon.rc` — service init-rc (same as the original).
-- OPlus/ColorOS adaptation (branch `oplus-coloros17`): the same binder
-  node is also registered as
-  `vendor.oplus.hardware.biometrics.fingerprint@2.1::IBiometricsFingerprint`
-  with the full interface chain the ColorOS framework expects
-  (oplus@2.1, android@2.3, android@2.2, android@2.1, IBase), so its
-  `castFrom()` calls succeed. Implemented on top of the stock HIDL
-  surface: V2_3 `isUdfps`/`onFingerDown`/`onFingerUp` (codes 11–13),
-  OPlus `setHalCallback`/`sendFingerprintCmd` (codes 14–15) with the
-  `IBiometricsFingerprintClientCallbackEx` (1 = engineering info,
-  2 = fingerprint cmd; 1201/1202 touch down/up) notifications, screen
-  state (cmd 1011) → FodEngineCore power mode, and translation of
-  operation start/end into the `gxzwAnim`/`fpState` conditions the GF
-  HAL needs for capture (ColorOS never sends the Xiaomi extCmd
-  conditions). The daemon also fills in the
-  `persist.vendor.fingerprint.optical.*` props when absent, re-applies
-  the active GF group before enroll/authenticate/enumerate (GF drops
-  it on cancel), and turns LocalHBM fully off at operation end.
-  Verified on a ColorOS 17 (OPlus) DSU system image over the stock
-  vermeer vendor: enroll (including a second fingerprint without a
-  daemon restart), authenticate and the UDFPS touch animation work.
-  Known cosmetic limitation: on the idle lockscreen the ColorOS
-  display/IRIS highlight stack (Pixelworks feature absent on this
-  panel) slightly shifts colors until the finger touches; capture
-  and post-unlock colors are normal. This is in the system/display
-  stack, not the fingerprint HAL.
-- `tools/rawget.c` — raw-binder diagnostic client
-  (get/list/enumerate/preauth/auth against a live daemon).
-- `.cargo/config.toml` — cross linker and NDK sysroot (API 33).
-
-## License
-
-ISC — see [LICENSE](LICENSE).
-
-## Disclaimer
-
-Independent reimplementation for research and interoperability,
-created by reverse-engineering the stock daemon binary. Not
-affiliated with Xiaomi or Goodix. Stock firmware binaries are not
-included in this repository.
+Verified on device (Redmi K70 / vermeer, ColorOS 17 DSU): channel
+discovery, listener registration, and step→current writes on
+synthetic torch events.

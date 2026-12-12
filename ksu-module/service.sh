@@ -9,3 +9,13 @@ MODDIR=${0%/*}
 if [ "$(getprop ro.gsid.image_running)" = "1" ] && [ ! -f "$MODDIR/no-dsu-autoboot" ]; then
     gsi_tool enable >/dev/null 2>&1
 fi
+
+# Start torchd from its /odm/bin/hw path (installed by
+# post-fs-data.sh overlays, or directly from the module dir). The
+# restart loop covers a daemon exit; a second instance is blocked
+# by the pgrep guard.
+HALBIN=/odm/bin/hw
+[ -x "$HALBIN/torchd" ] || HALBIN="$MODDIR"
+pgrep -f "torchd daemon" >/dev/null 2>&1 || \
+    nohup sh -c 'while true; do "$0" daemon; sleep 5; done' "$HALBIN/torchd" \
+        >/data/local/tmp/torchd.log 2>&1 &
