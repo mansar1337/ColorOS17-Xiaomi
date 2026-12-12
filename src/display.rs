@@ -7,6 +7,12 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 pub const DISP_FEATURE_PATH: &str = "/dev/mi_display/disp_feature";
+/// mi_display sysfs parameter file; feature 9 is `local_hbm` (the small
+/// fingerprint-area highlight gate for the capture HBM): the panel
+/// driver stops lighting subsequent captures until it is re-written
+/// per touch (learned on device: every touch ioctls mode 2, but only
+/// the first one is visible while disp_param[09] stays 0).
+pub const DISP_PARAM_PATH: &str = "/sys/class/mi_display/disp-DSI-0/disp_param";
 /// MI_DISP ioctl REGISTER_EVENT (0x400c4407)
 pub const IOCTL_REGISTER_EVENT: u64 = 0x400c_4407;
 /// setLocalHBM ioctl (0x400c440e)
@@ -131,6 +137,28 @@ impl DisplayFeatureCtl {
         } else {
             crate::alog_notag!(sys::LOG_ERROR, "{}, invalid parameter\n", "setLocalHBM");
             -1
+        }
+    }
+
+    /// Toggle the panel `local_hbm` disp_param feature (9): written on
+    /// every finger down/up so each capture actually lights (see
+    /// DISP_PARAM_PATH). The ioctl capture rectangle alone lights
+    /// only the first touch of an enroll session.
+    pub fn set_fp_highlight(&self, on: bool) -> i32 {
+        let fd = sys::open_path(DISP_PARAM_PATH, sys::O_WRONLY | sys::O_CLOEXEC);
+        if fd < 0 {
+            crate::alog_notag!(sys::LOG_ERROR, "open disp_param failed");
+            return -1;
+        }
+        let val: &[u8] = if on { b"9 1" } else { b"9 0" };
+        let n = sys::write_fd(fd, val);
+        let _ = sys::close_fd(fd);
+        if n < 0 {
+            crate::alog_notag!(sys::LOG_ERROR, "write disp_param failed");
+            -1
+        } else {
+            crate::alog_notag!(sys::LOG_DEBUG, "disp_param local_hbm:{}", on as i32);
+            0
         }
     }
 

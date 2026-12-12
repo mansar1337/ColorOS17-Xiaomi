@@ -499,6 +499,13 @@ impl FodEngineCore {
                 if let Some(tx) = self.fdup_tx.lock().unwrap().as_ref() {
                     let _ = tx.send((event as i32, param as i32));
                 }
+                // Re-arm the panel small-area highlight gate on every
+                // touch (disp_param local_hbm[09]); without it only
+                // the first enroll capture is visible on the panel.
+                let _ = match self.display_ctl.lock().unwrap().as_ref() {
+                    Some(d) => d.set_fp_highlight(param != 0),
+                    None => -1,
+                };
                 self.handle_local_hbm_set(param);
                 if let Some(hook) = self.oplus_touch_hook.lock().unwrap().as_ref() {
                     hook(param != 0);
