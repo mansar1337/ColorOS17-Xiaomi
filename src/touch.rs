@@ -4,12 +4,19 @@
 use crate::fod::FodEngineCore;
 use crate::hidl::{default_touch_feature, TouchFeatureService};
 use crate::sys;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 /// TouchFeature mode commands (DAT_107b78 = (10, 41)).
 pub const TOUCH_MODE_CMD: i32 = 10;
 pub const AUTH_STATE_CMD: i32 = 41;
+/// Double-tap-to-wake gesture mode in the touch firmware.
+pub const DOUBLETAP_MODE_CMD: i32 = 14;
+/// Single-tap wake gesture mode in the touch firmware.
+pub const SINGLETAP_MODE_CMD: i32 = 34;
+/// Tracked double-tap enable state for the OPlus touch HAL stub
+/// readback (touchReadNodeFile flag 1).
+static DT_ENABLED: AtomicI32 = AtomicI32::new(1);
 
 pub const FOD_PRESS_STATUS_PATH: &str = "/sys/class/touch/touch_dev/fod_press_status";
 
@@ -74,6 +81,30 @@ impl TouchFeatureHandler {
                 return None;
             }
             *slot = Some(Arc::from(svc));
+            // Enable double-tap-to-wake in the touch firmware. On
+            // HyperOS the Xiaomi framework does this (TouchFeature
+            // mode 14); on the ColorOS DSU nobody calls it (the
+            // OPlus IOplusTouch HAL that ColorOS expects does not
+            // exist on this vendor), so do it here whenever the
+            // TouchFeature handle is (re)acquired.
+            if let Some(s) = slot.as_ref() {
+                let rc = s.set_mode_value(DOUBLETAP_MODE_CMD, 1);
+                crate::alog_notag!(
+                    sys::LOG_DEBUG,
+                    "enable doubletap mode14 rc={}",
+                    rc
+                );
+                // Single-tap wake (TouchFeature mode 34): a tap
+                // anywhere on the dark screen wakes/reports so the
+                // FOD icon appears (ColorOS poke-to-show-AOD path).
+                let rc = s.set_mode_value(SINGLETAP_MODE_CMD, 1);
+                crate::alog_notag!(
+                    sys::LOG_DEBUG,
+                    "enable singletap mode34 rc={}",
+                    rc
+                );
+
+            }
         }
         slot.clone()
     }
@@ -85,6 +116,13 @@ impl TouchFeatureHandler {
             }
         }
         1
+    }
+
+    pub fn set_mode_value(&self, mode: i32, value: i32) -> i32 {
+        if let Some(svc) = self.get_touch_feature() {
+            return svc.set_mode_value(mode, value);
+        }
+        -1
     }
 
     pub fn set_auth_state(&self, state: i32) -> i32 {
@@ -362,6 +400,9 @@ impl TouchFeatureCtl {
     pub fn init(self: &Arc<Self>, core: Weak<FodEngineCore>) {
         *self.core_wp.lock().unwrap() = Some(core);
         let handler = TouchFeatureHandler::new();
+        // Eagerly fetch the service so doubletap/singletap gesture
+        // modes are armed at startup, not only at first FOD use.
+        handler.get_touch_feature();
         let monitor = TouchMonitorThread::new();
         *monitor.ctl_wp.lock().unwrap() = Some(Arc::downgrade(self));
         *self.handler.lock().unwrap() = Some(handler);
@@ -387,6 +428,13 @@ impl TouchFeatureCtl {
         if let Some(h) = self.handler.lock().unwrap().as_ref() {
             h.set_touch_mode(mode);
         }
+    }
+
+    pub fn set_mode_value(&self, mode: i32, value: i32) -> i32 {
+        if let Some(h) = self.handler.lock().unwrap().as_ref() {
+            return h.set_mode_value(mode, value);
+        }
+        -1
     }
 
     pub fn set_auth_state(&self, state: i32) {
@@ -432,6 +480,64 @@ impl TouchFeatureCtl {
 #[no_mangle]
 pub extern "C" fn mfp_rust_touch_service_died() {
     TouchFeatureCtl::get_instance().notify_service_died();
+}
+
+/// OPlus `IOplusTouch.touchWriteNodeFile` (served by the shim AIDL
+/// stub): nodeFlag 1 is the double-tap enable node — translate to
+/// Xiaomi TouchFeature mode 14. Other flags: accepted no-ops.
+#[no_mangle]
+pub extern "C" fn mfp_rust_touch_write_node(
+    device_id: i32,
+    node_flag: i32,
+    info: *const std::ffi::c_char,
+) -> i32 {
+    let info_str = if info.is_null() {
+        String::new()
+    } else {
+        unsafe { std::ffi::CStr::from_ptr(info) }
+            .to_string_lossy()
+            .into_owned()
+    };
+    crate::alog_notag!(
+        sys::LOG_DEBUG,
+        "touchWriteNodeFile dId={} flag={} info={}",
+        device_id,
+        node_flag,
+        info_str
+    );
+    if node_flag == 1 {
+        let v = if info_str.trim() == "1" { 1 } else { 0 };
+        DT_ENABLED.store(v, Ordering::Relaxed);
+        return TouchFeatureCtl::get_instance().set_mode_value(DOUBLETAP_MODE_CMD, v);
+    }
+    0
+}
+
+/// OPlus `IOplusTouch.touchReadNodeFile`: flag 1 reads back the
+/// tracked double-tap enable state; everything else reads "0".
+#[no_mangle]
+pub extern "C" fn mfp_rust_touch_read_node(
+    _device_id: i32,
+    node_flag: i32,
+    buf: *mut std::ffi::c_char,
+    cap: u32,
+) -> i32 {
+    let v = if node_flag == 1 {
+        DT_ENABLED.load(Ordering::Relaxed)
+    } else {
+        0
+    };
+    let text = v.to_string();
+    let bytes = text.as_bytes();
+    if buf.is_null() || cap == 0 {
+        return bytes.len() as i32;
+    }
+    let n = bytes.len().min((cap - 1) as usize);
+    unsafe {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), buf as *mut u8, n);
+        *buf.add(n) = 0;
+    }
+    n as i32
 }
 
 #[cfg(test)]

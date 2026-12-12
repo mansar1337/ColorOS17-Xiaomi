@@ -73,6 +73,8 @@ pub trait ClientCallbackSender: Send + Sync {
 pub trait TouchFeatureService: Send + Sync {
     /// `setModeValue(mode, value)`; returns HIDL status code (0 = ok).
     fn set_mode_value(&self, mode: i32, value: i32) -> i32;
+    /// `getTouchModeCurValue(mode)`; -1000 on failure/unsupported.
+    fn get_mode_value(&self, mode: i32) -> i32;
     /// Register death recipient (cookie = 1 in the original). Called once
     /// when the service is first fetched.
     fn link_to_death(&self) -> i32;
@@ -159,6 +161,7 @@ extern "C" {
     fn mfp_shim_configure_rpc_threadpool(max_threads: usize, join: bool);
     fn mfp_shim_join_rpc_threadpool();
     fn mfp_shim_register_service(descriptor: *const c_char, instance: *const c_char) -> c_int;
+    fn mfp_shim_register_oplus_touch() -> c_int;
 
     fn mfp_shim_cb_on_enrolled(token: BinderToken, fid: u32, gid: u32, remaining: u32) -> c_int;
     fn mfp_shim_cb_on_acquired(token: BinderToken, info: i32, vendor: i32) -> c_int;
@@ -189,6 +192,7 @@ extern "C" {
     ) -> c_int;
 
     fn mfp_shim_touch_set_mode_value(mode: i32, value: i32) -> c_int;
+    fn mfp_shim_touch_get_mode_value(mode: i32) -> c_int;
     fn mfp_shim_touch_link_to_death() -> c_int;
     fn mfp_shim_touch_unlink_to_death() -> c_int;
     #[allow(dead_code)]
@@ -227,6 +231,13 @@ impl RpcRuntime for AndroidRuntime {
         // ColorOS framework still reaches the node via castFrom() on the
         // android binder, so failure here is not fatal.
         let _ = register("vendor.oplus.hardware.biometrics.fingerprint@2.1::IBiometricsFingerprint");
+        // Best-effort AIDL stub for the OPlus touch HAL
+        // (vendor.oplus.hardware.touch.IOplusTouch/default): lets the
+        // ColorOS stack drive double-tap-to-wake through its normal
+        // touchWriteNodeFile path, translated in Rust to Xiaomi
+        // TouchFeature mode 14. Denied by servicemanager without an
+        // SEPolicy entry on some firmwares; failure is not fatal.
+        let _ = unsafe { mfp_shim_register_oplus_touch() };
         rc
     }
     fn register_xiaomi_service(&self) -> i32 {
@@ -319,6 +330,9 @@ impl ClientCallbackSender for AndroidCallbackSender {
 impl TouchFeatureService for AndroidTouchFeature {
     fn set_mode_value(&self, mode: i32, value: i32) -> i32 {
         unsafe { mfp_shim_touch_set_mode_value(mode, value) }
+    }
+    fn get_mode_value(&self, mode: i32) -> i32 {
+        unsafe { mfp_shim_touch_get_mode_value(mode) }
     }
     fn link_to_death(&self) -> i32 {
         unsafe { mfp_shim_touch_link_to_death() }
@@ -474,6 +488,7 @@ mod host_stubs {
     pub struct HostTouchFeature;
     impl TouchFeatureService for HostTouchFeature {
         fn set_mode_value(&self, _m: i32, _v: i32) -> i32 { 0 }
+        fn get_mode_value(&self, _m: i32) -> i32 { -1000 }
         fn link_to_death(&self) -> i32 { 0 }
         fn unlink_to_death(&self) -> i32 { 0 }
     }

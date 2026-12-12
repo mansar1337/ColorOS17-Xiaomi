@@ -27,6 +27,46 @@
 #include <dlfcn.h>
 #include <errno.h>
 
+// NDK binder C API for the OPlus IOplusTouch AIDL stub (below),
+// hand-declared like the rest of this shim (no NDK headers: mixing
+// sysroots breaks the host libstdc++ headers).
+typedef int32_t binder_status_t;
+typedef uint32_t transaction_code_t;
+struct AIBinder;
+struct AIBinder_Class;
+struct AParcel;
+struct AStatus;
+typedef void* (*AIBinder_Class_onCreate)(void* args);
+typedef void (*AIBinder_Class_onDestroy)(void* user_data);
+typedef binder_status_t (*AIBinder_Class_onTransact)(AIBinder* binder,
+                                                     transaction_code_t code,
+                                                     const AParcel* in, AParcel* out);
+typedef bool (*AParcel_stringAllocator)(void* string_data, int32_t length, char** buffer);
+enum {
+    STATUS_OK = 0,
+    STATUS_UNKNOWN_ERROR = (-2147483647 - 1),
+    STATUS_UNKNOWN_TRANSACTION = -74, // -EBADMSG
+};
+extern "C" {
+AIBinder_Class* AIBinder_Class_define(const char* interface_descriptor,
+                                      AIBinder_Class_onCreate on_create,
+                                      AIBinder_Class_onDestroy on_destroy,
+                                      AIBinder_Class_onTransact on_transact);
+AIBinder* AIBinder_new(const AIBinder_Class* clazz, void* args);
+void AIBinder_decStrong(AIBinder* binder);
+binder_status_t AServiceManager_addService(AIBinder* binder, const char* instance);
+void ABinderProcess_startThreadPool();
+AStatus* AStatus_newOk();
+binder_status_t AParcel_writeStatusHeader(AParcel* parcel, const AStatus* status);
+binder_status_t AParcel_readInt32(const AParcel* parcel, int32_t* value);
+binder_status_t AParcel_writeInt32(AParcel* parcel, int32_t value);
+binder_status_t AParcel_readInt64(const AParcel* parcel, int64_t* value);
+binder_status_t AParcel_readStrongBinder(const AParcel* parcel, AIBinder** binder);
+binder_status_t AParcel_writeString(AParcel* parcel, const char* string, int32_t length);
+binder_status_t AParcel_readString(const AParcel* parcel, void* string_data,
+                                   AParcel_stringAllocator allocator);
+}
+
 typedef int32_t status_t;
 struct native_handle;
 
@@ -454,6 +494,9 @@ uint64_t mfp_rust_biometrics_set_hal_callback(uint64_t callback_handle);
 void mfp_rust_biometrics_on_finger_down(int32_t x, int32_t y, float minor, float major);
 void mfp_rust_biometrics_on_finger_up();
 int32_t mfp_rust_oplus_send_cmd(int32_t cmd_id, const uint8_t* data, size_t len);
+// OPlus touch HAL AIDL stub (translated in Rust, src/touch.rs)
+int32_t mfp_rust_touch_write_node(int32_t device_id, int32_t node_flag, const char* info);
+int32_t mfp_rust_touch_read_node(int32_t device_id, int32_t node_flag, char* buf, uint32_t cap);
 int32_t mfp_rust_xiaomi_ext_cmd(uint32_t cmd, uint32_t param);
 void mfp_rust_tunnel_set_notify(uint64_t callback_handle);
 int32_t mfp_rust_tunnel_invoke_command(int32_t cmd, const int8_t* data, size_t len);
@@ -1488,6 +1531,159 @@ static bool dispatch_biometrics(ServiceDesc* desc, uint32_t code, Parcel* data, 
     }
 }
 
+// ---------------------------------------------------------------------------
+// OPlus IOplusTouch AIDL stub (vendor.oplus.hardware.touch.IOplusTouch):
+// ColorOS system_server drives double-tap-to-wake through
+// touchWriteNodeFile(nodeFlag=1) on this HAL, which does not exist on
+// the Xiaomi vendor; serve it here (NDK binder C API) and translate
+// in Rust to Xiaomi TouchFeature mode 14. Transaction codes and
+// parcel layouts are from the V2 Stub/Proxy in
+// vendor.oplus.hardware.touch-V2-java.jar.
+// ---------------------------------------------------------------------------
+
+static bool oplus_touch_str_alloc(void* string_data, int32_t length, char** buffer) {
+    if (length < 0) {
+        *buffer = nullptr;
+        if (string_data) *reinterpret_cast<char**>(string_data) = nullptr;
+        return true;
+    }
+    char* p = (char*)malloc((size_t)length);
+    if (!p) return false;
+    if (string_data) *reinterpret_cast<char**>(string_data) = p;
+    *buffer = p;
+    return true;
+}
+
+static binder_status_t oplus_touch_reply_ok(AParcel* out) {
+    static AStatus* ok_status = AStatus_newOk();
+    return ok_status ? AParcel_writeStatusHeader(out, ok_status) : STATUS_UNKNOWN_ERROR;
+}
+
+static binder_status_t oplus_touch_on_transact(AIBinder* binder, transaction_code_t code,
+                                               const AParcel* in, AParcel* out) {
+    (void)binder;
+    switch (code) {
+        case 1: { // initialize
+            mfp_rust_touch_write_node(0, 1, "1");
+            oplus_touch_reply_ok(out);
+            return AParcel_writeInt32(out, 0);
+        }
+        case 2: { // isTouchNodeSupport(deviceId, nodeFlag)
+            int32_t device_id = 0, node_flag = 0;
+            AParcel_readInt32(in, &device_id);
+            AParcel_readInt32(in, &node_flag);
+            __android_log_print(4, "oplus_touch", "isTouchNodeSupport dId=%d flag=%d",
+                                device_id, node_flag);
+            oplus_touch_reply_ok(out);
+            return AParcel_writeInt32(out, 1);
+        }
+        case 3: { // touchReadNodeFile(deviceId, nodeFlag) -> String
+            int32_t device_id = 0, node_flag = 0;
+            AParcel_readInt32(in, &device_id);
+            AParcel_readInt32(in, &node_flag);
+            char buf[32] = {0};
+            int32_t n = mfp_rust_touch_read_node(device_id, node_flag, buf, sizeof(buf));
+            if (n < 0) n = 0;
+            oplus_touch_reply_ok(out);
+            return AParcel_writeString(out, buf, n);
+        }
+        case 4: // touchWriteNodeFile(deviceId, nodeFlag, info)
+        case 5: { // touchWriteBtInfo(deviceId, nodeFlag, info)
+            int32_t device_id = 0, node_flag = 0;
+            char* info = nullptr;
+            AParcel_readInt32(in, &device_id);
+            AParcel_readInt32(in, &node_flag);
+            AParcel_readString(in, &info, oplus_touch_str_alloc);
+            int32_t rc = mfp_rust_touch_write_node(device_id, node_flag, info ? info : "");
+            free(info);
+            oplus_touch_reply_ok(out);
+            return AParcel_writeInt32(out, rc);
+        }
+        case 6: { // touchWriteNodeFileOneWay (no reply)
+            int32_t device_id = 0, node_flag = 0;
+            char* info = nullptr;
+            AParcel_readInt32(in, &device_id);
+            AParcel_readInt32(in, &node_flag);
+            AParcel_readString(in, &info, oplus_touch_str_alloc);
+            mfp_rust_touch_write_node(device_id, node_flag, info ? info : "");
+            free(info);
+            return STATUS_OK;
+        }
+        case 7: { // touchNotifyClient(clientFlag, OplusTouchInfo)
+            int32_t client_flag = 0;
+            AParcel_readInt32(in, &client_flag);
+            int32_t present = 0;
+            if (AParcel_readInt32(in, &present) == STATUS_OK && present != 0) {
+                int64_t t = 0;
+                int32_t a = 0, b = 0, c = 0;
+                char* s = nullptr;
+                AParcel_readInt64(in, &t);
+                AParcel_readInt32(in, &a);
+                AParcel_readInt32(in, &b);
+                AParcel_readInt32(in, &c);
+                AParcel_readString(in, &s, oplus_touch_str_alloc);
+                free(s);
+            }
+            oplus_touch_reply_ok(out);
+            return AParcel_writeInt32(out, 1);
+        }
+        case 8: // registerEventCallback
+        case 9: { // unregisterEventCallback
+            AIBinder* cb = nullptr;
+            AParcel_readStrongBinder(in, &cb);
+            if (cb) AIBinder_decStrong(cb);
+            oplus_touch_reply_ok(out);
+            return AParcel_writeInt32(out, 0);
+        }
+        case 16777214: { // getInterfaceHash (V2)
+            const char* h = "ef41c5fab372bb5ad6a417f606845c87cf0e9b17";
+            oplus_touch_reply_ok(out);
+            return AParcel_writeString(out, h, (int32_t)strlen(h));
+        }
+        case 16777215: // getInterfaceVersion
+            oplus_touch_reply_ok(out);
+            return AParcel_writeInt32(out, 2);
+        default:
+            return STATUS_UNKNOWN_TRANSACTION;
+    }
+}
+
+static void* oplus_touch_on_create(void* args) { return args; }
+static void oplus_touch_on_destroy(void* user_data) { (void)user_data; }
+
+static void* oplus_touch_pool_main(void*) {
+    ABinderProcess_startThreadPool();
+    return nullptr;
+}
+
+extern "C" int mfp_shim_register_oplus_touch() {
+    AIBinder_Class* clazz = AIBinder_Class_define(
+        "vendor.oplus.hardware.touch.IOplusTouch", oplus_touch_on_create,
+        oplus_touch_on_destroy, oplus_touch_on_transact);
+    if (!clazz) {
+        __android_log_print(6, "oplus_touch", "AIBinder_Class_define failed");
+        return -1;
+    }
+    AIBinder* binder = AIBinder_new(clazz, nullptr);
+    if (!binder) {
+        __android_log_print(6, "oplus_touch", "AIBinder_new failed");
+        return -1;
+    }
+    binder_status_t st =
+        AServiceManager_addService(binder, "vendor.oplus.hardware.touch.IOplusTouch/default");
+    __android_log_print(4, "oplus_touch", "addService st=%d", (int)st);
+    AIBinder_decStrong(binder);
+    if (st != STATUS_OK) return -1;
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, []() {
+        pthread_t th;
+        if (pthread_create(&th, nullptr, oplus_touch_pool_main, nullptr) == 0) {
+            pthread_detach(th);
+        }
+    });
+    return 0;
+}
+
 static bool dispatch_xiaomi(ServiceDesc* desc, uint32_t code, Parcel* data, Parcel* reply) {
     if (code != 1) return false;
     if (!data->enforceInterface(desc->descriptor)) return true;
@@ -2152,6 +2348,19 @@ int mfp_shim_touch_unlink_to_death() {
     call_hidden(fn, ret, svc.get(), &recip);
     return *(int32_t*)ret == 0 ? 0 : -1;
 #endif
+}
+
+int mfp_shim_touch_get_mode_value(int32_t mode) {
+    auto svc = get_touch_service();
+    if (!svc.get()) return -1000;
+    using Fn = void (*)(void*, int32_t, int32_t);
+    Fn fn = (Fn)(*(void***)svc.get())[14]; // getTouchModeCurValue at +0x70
+    if (!fn) return -1000;
+    alignas(8) uint8_t ret[64];
+    memset(ret, 0, sizeof(ret));
+    call_hidden(fn, ret, svc.get(), 0, mode);
+    if (*(int32_t*)ret != 0) return -1000;
+    return *(int32_t*)(ret + 36);
 }
 
 int mfp_shim_touch_set_mode_value(int32_t mode, int32_t value) {

@@ -46,6 +46,7 @@ fn main() {
     if cxx.contains("clang") {
         cmd.arg("--target=aarch64-linux-android");
     }
+    // (No NDK include path: binder C API is hand-declared in the shim.)
     let status = cmd
         .args([
             "-std=c++17",
@@ -74,6 +75,7 @@ fn main() {
     for lib in [
         "hidlbase",
         "binder",
+        "binder_ndk",
         "utils",
         "cutils",
         "vndksupport",
