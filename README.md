@@ -13,9 +13,8 @@ vendor on a ColorOS 17 DSU system image — split by topic.
 | `aod/` (branch `aod`) | AOD & lockscreen colors as a standalone HAL binary (`vendor.oplus.hardware.displaypanelfeature@1.0-service`): minimal display-panel stub (179 calibrate, 211 fpType=272 bits 8\|4, no bit2), doze_brightness node armed at startup + doze-episode guard, `aod_to_normal` restore on wake, AOD secure settings via `boot-completed.sh`, full-screen AOD off by default |
 | `dt2w/` (branch `dt2w`) | Double-tap-to-wake as a standalone HAL binary (`vendor-oplus-hardware-touch-V2-service`): TouchFeature mode 14 (double) / 34 (single) enables + `IOplusTouch` AIDL stub translating `touchWriteNodeFile(flag=1)` to mode 14 |
 | `flash/` (branch `flash`) | Flashlight brightness slider: `torchd` daemon listens to cameraserver torch callbacks and programs the PMIC torch channel with a real current per QS step (56/113/225/450 mA), instead of the HAL's 13 mA floor for every step |
-| `face/` (branch `face`) | Face enroll: IFace proxy shim in front of the stock miface HAL — remaps/drops spurious vendor acquire codes and replays synthetic progress so ColorOS Settings completes enrollment (template saved, unlock works; preview stays green via the HAL secure pipeline) |
 
-Each topic also lives on its own branch (`fod`, `aod`, `dt2w`, `flash`, `face`)
+Each topic also lives on its own branch (`fod`, `aod`, `dt2w`, `flash`)
 containing only that topic's changes on top of the shared base
 commit (machine build config in `.cargo/config.toml`, DSU
 autoboot scripts, shim sensor-list fix). Folders on `main` are
