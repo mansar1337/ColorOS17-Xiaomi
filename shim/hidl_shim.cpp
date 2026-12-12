@@ -2257,7 +2257,6 @@ static pthread_mutex_t g_sensor_list_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 static bool load_sensor_list_locked() {
     if (g_sensor_list_loaded) return true;
-    g_sensor_list_loaded = true;
     uint32_t mgr = sensor_mgr_handle();
     if (!mgr) return false;
     HwParcel data, reply;
@@ -2272,12 +2271,15 @@ static bool load_sensor_list_locked() {
     if (reply.p()->readBuffer(16, &hdrOffset, &hdr) != 0 || !hdr) return false;
     uint32_t count = 0;
     memcpy(&count, (const char*)hdr + 8, 4);
-    if (count == 0) return true;
+    if (count == 0) {
+        g_sensor_list_loaded = true;
+        return true;
+    }
     const void* arr = nullptr;
     size_t arrOutLen = 0;
     if (reply.p()->readNullableEmbeddedBuffer((size_t)count * 112, &arrOutLen,
                                                hdrOffset, 0, &arr) != 0 || !arr) {
-        return true;
+        return false;
     }
     size_t baseOffset = arrOutLen;
     const uint8_t* elems = (const uint8_t*)arr;
@@ -2289,7 +2291,7 @@ static bool load_sensor_list_locked() {
         CachedSensor* cs = &g_sensor_list[i];
         memcpy(&cs->handle, e + 0, 4);
         memcpy(&cs->ty, e + 44, 4);
-        cs->is_wakeup = (e[108] & 1) != 0;
+        cs->is_wakeup = ((e[104] & 1) != 0) || ((e[108] & 1) != 0);
         // name @ +8, vendor @ +24 (hidl_string headers inside the element)
         struct Fs { size_t off; char* dst; size_t cap; };
         Fs fields[2] = {{8, cs->name, sizeof(cs->name)}, {24, cs->vendor, sizeof(cs->vendor)}};
@@ -2303,6 +2305,7 @@ static bool load_sensor_list_locked() {
             }
         }
     }
+    g_sensor_list_loaded = true;
     return true;
 }
 
