@@ -1,5 +1,13 @@
 # ColorOS17-Xiaomi
 
+> ## ⚠️ ВЕТКА `r2w`: БАЗА — [github.com/nischay12089/oplus-sensor-bridge](https://github.com/nischay12089/oplus-sensor-bridge)
+>
+> **Raise-to-wake в этой ветке целиком основан на проекте
+> [nischay12089/oplus-sensor-bridge](https://github.com/nischay12089/oplus-sensor-bridge)**
+> (sub-HAL `sensors.oplusbridge.so` + демон `oplus-sensor-bridged`).
+> Здесь — только сборка под vermeer и упаковка; детали и исходники
+> базы — по ссылке выше. Подробнее: [`r2w/README.md`](r2w/README.md).
+
 Port fixes for running the Xiaomi `mfp-daemon` rewrite
 (`mfp-daemon-rs-vndk33` @ f22ca58, the ColorOS 17 adaptation via
 the vendor.oplus fingerprint extension) over the stock vermeer
@@ -14,8 +22,9 @@ vendor on a ColorOS 17 DSU system image — split by topic.
 | `dt2w/` (branch `dt2w`) | Double-tap-to-wake as a standalone HAL binary (`vendor-oplus-hardware-touch-V2-service`): TouchFeature mode 14 (double) / 34 (single) enables + `IOplusTouch` AIDL stub translating `touchWriteNodeFile(flag=1)` to mode 14 |
 | `flash/` (branch `flash`) | Flashlight brightness slider: `torchd` daemon listens to cameraserver torch callbacks and programs the PMIC torch channel with a real current per QS step (56/113/225/450 mA), instead of the HAL's 13 mA floor for every step |
 | `dsu-module/` | DSU toggle KernelSU module (shared infra, installed in stock or DSU): re-arms `gsi_tool enable` on every DSU boot; Action button switches DSU <-> stock with reboot |
+| `r2w/` (branch `r2w` only) | Raise-to-wake via [oplus-sensor-bridge](https://github.com/nischay12089/oplus-sensor-bridge): Multi-HAL sub-HAL exposes OnePlus `pick_up_motion` (type 22) fed from `xiaomi.sensor.pickup`, daemon translates values — ColorOS gesture service unchanged |
 
-Each topic also lives on its own branch (`fod`, `aod`, `dt2w`, `flash`)
+Each topic also lives on its own branch (`fod`, `aod`, `dt2w`, `flash`, `r2w`)
 containing only that topic's changes on top of the shared base
 commit (machine build config in `.cargo/config.toml`, DSU
 autoboot scripts, shim sensor-list fix). Folders on `main` are
