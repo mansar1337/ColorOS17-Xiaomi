@@ -12,6 +12,7 @@ vendor on a ColorOS 17 DSU system image — split by topic.
 | `fod/` (branch `fod`) | Fingerprint capture: disp_param `local_hbm[09]` highlight re-armed per touch so every enroll capture lights; sensor-list load fix (base) |
 | `aod/` (branch `aod`) | AOD & lockscreen colors: minimal display-panel stub (179 calibrate, 211 fpType=272 bits 8\|4, no bit2), doze_brightness node armed at startup + doze-episode guard, `aod_to_normal` restore on wake, AOD secure settings via `boot-completed.sh`, full-screen AOD off by default |
 | `dt2w/` (branch `dt2w`) | Double-tap-to-wake: TouchFeature mode 14 (double) / 34 (single) enables + `IOplusTouch` AIDL stub translating `touchWriteNodeFile(flag=1)` to mode 14 |
+| `hal/` (branch `hal`) | The AOD+DT2W fixes as standalone HAL binaries under their original OPlus names (`vendor.oplus.hardware.displaypanelfeature@1.0-service`, `vendor-oplus-hardware-touch-V2-service`); deploy alongside the `fod` daemon module instead of the integrated build |
 
 Each topic also lives on its own branch (`fod`, `aod`, `dt2w`)
 containing only that topic's changes on top of the shared base

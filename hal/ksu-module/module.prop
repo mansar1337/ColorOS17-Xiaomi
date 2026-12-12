@@ -1,0 +1,6 @@
+id=coloros17_xiaomi_hal
+name=ColorOS17 Xiaomi HALs (displaypanel + touch)
+version=1.0.0
+versionCode=1
+author=ColorOS17-Xiaomi
+description=OPlus displaypanel/touch HAL services adapted to the Xiaomi vendor (original service names), for ColorOS 17 DSU over stock vermeer vendor.
