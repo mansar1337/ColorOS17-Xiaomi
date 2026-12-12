@@ -26,7 +26,6 @@ done
 # Capability gates: force every boot.
 put_force Setting_AodEnable 1
 put_force Setting_AodSwitchEnable 1
-put_force Setting_AodEnableImmediate 1
 put_force Setting_AodAdditionalTime 1
 put_force Setting_AodAdditionalNotification 1
 put_force Setting_AodAdditionalBattery 1
@@ -36,7 +35,6 @@ put_force Setting_AodAdditionalUV 1
 put_force Setting_AodSceneInfoSwitchEnable 1
 put_force Setting_AodSceneMusicSwitchEnable 1
 put_force Setting_Sub_AodSwitchEnable 1
-put_force Setting_Sub_AodEnableImmediate 1
 put_force oplus_keyguard_panoramic_aod_support 1
 put_force oplus_keyguard_panoramic_aod_all_day_support 1
 put_force oplus_keyguard_workshop_aod_support 1
@@ -46,10 +44,16 @@ put_force sub_display_aod_on_to_doze_switch 1
 # User preferences: only when absent. Full-screen/panoramic AOD is
 # off by default (panoramic_aod_enable absent-default 0); the user
 # can enable it in Settings and it will stick.
-put_absent Setting_AodUserSetTime 0
-put_absent Setting_AodUserEnergySavingSet 0
+#
+# The display-mode keys (all-day / scheduled / power-saving) are
+# NOT touched at all: Setting_AodEnableImmediate (all-day),
+# Setting_AodUserSetTime (scheduled) and
+# Setting_AodUserEnergySavingSet (power-saving) belong to the
+# Settings UI radio group. Writing them here made the module
+# re-select "All day" on every boot on top of the user's choice
+# (both options appeared enabled). Absent keys already default
+# to 0 in the framework readers.
 put_absent Setting_Sub_AodFullScreen 0
-put_absent Setting_Sub_AodUserEnergySavingSet 0
 put_force full_screen_aod 0
 put_absent panoramic_aod_enable 0
 put_absent panoramic_aod_rate 2000
