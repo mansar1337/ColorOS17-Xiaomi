@@ -1,0 +1,7 @@
+service vendor.touch-aidl-1 /odm/bin/hw/vendor-oplus-hardware-touch-V2-service
+    class hal
+    capabilities SYS_NICE
+    user system
+    group system
+    seclabel u:r:vendor_mfp-daemon:s0
+    interface aidl vendor.oplus.hardware.touch.IOplusTouch/default

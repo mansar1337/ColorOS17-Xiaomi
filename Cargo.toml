@@ -2,12 +2,15 @@
 name = "mfp-daemon-rs-vndk33"
 version = "1.0.0"
 edition = "2021"
-description = "Rust rewrite of Xiaomi mfp-daemon (fingerprint@2.1 + fingerprintextension + fx.tunnel FOD daemon), VNDK 33 / Android API 33"
+description = "OPlus IOplusTouch HAL adapted to the Xiaomi vendor (TouchFeature doubletap/singletap enables), VNDK 33 / Android API 33"
 license = "ISC"
 
+[lib]
+path = "src/lib.rs"
+
 [[bin]]
-name = "mfp-daemon"
-path = "src/main.rs"
+name = "touch-service"
+path = "src/bin/touch.rs"
 
 [profile.release]
 strip = true
