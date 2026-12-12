@@ -35,7 +35,32 @@ pub fn default_runtime() -> Arc<dyn hidl::RpcRuntime> {
 ///   if instance == null -> log, joinRpcThreadpool(), exit 0
 ///   else if registerAsService() != 0 -> exit 1 (no join)
 ///   else joinRpcThreadpool(), exit 0
+/// ColorOS (OPlus) framework reads `persist.vendor.fingerprint.*`
+/// optical-sensor props (sensor type, icon geometry) to decide that the
+/// fingerprint is under-display and where to draw the icon. Stock Xiaomi
+/// firmware does not set them, so on an OPlus system image the framework
+/// falls back to "side fingerprint". Fill them in only when absent, so
+/// real OPlus devices keep their vendor-provided values.
+fn ensure_oplus_props() {
+    const PROPS: [(&str, &str); 8] = [
+        ("persist.vendor.fingerprint.optical.support", "1"),
+        ("persist.vendor.fingerprint.sensor_type", "optical"),
+        ("persist.vendor.fingerprint.optical.sensorlocation", "540::2162"),
+        ("persist.vendor.fingerprint.optical.iconsize", "186"),
+        ("persist.vendor.fingerprint.optical.iconnumber", "7"),
+        ("persist.vendor.fingerprint.optical.circlenumber", "0"),
+        ("persist.vendor.fingerprint.optical.iconlocation", "300"),
+        ("persist.vendor.fingerprint.optical.sensorrotation", "83.5"),
+    ];
+    for (key, value) in PROPS {
+        if sys::property_get(key, "").is_empty() {
+            sys::property_set(key, value);
+        }
+    }
+}
+
 fn main() -> std::process::ExitCode {
+    ensure_oplus_props();
     let runtime = default_runtime();
     let instance = biometrics::BiometricsFingerprint::get_instance(Arc::clone(&runtime));
     runtime.configure_rpc_threadpool(1, true);

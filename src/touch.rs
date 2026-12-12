@@ -418,6 +418,15 @@ impl TouchFeatureCtl {
             *y = m.center_y.load(Ordering::Relaxed);
         }
     }
+
+    /// OPlus path: the framework supplies pointer coordinates via
+    /// onFingerDown (display pixels), bypassing the input-event feed.
+    pub fn set_fod_touch_center_xy(&self, x: u32, y: u32) {
+        if let Some(m) = self.monitor.lock().unwrap().as_ref() {
+            m.center_x.store(x, Ordering::Relaxed);
+            m.center_y.store(y, Ordering::Relaxed);
+        }
+    }
 }
 
 #[no_mangle]

@@ -36,6 +36,11 @@ pub struct FodEngineCore {
     sensor_monitor: Mutex<Option<Arc<FodSensorMonitor>>>,
     device: Mutex<Option<HalDevice>>,
     fdup_tx: Mutex<Option<mpsc::Sender<(i32, i32)>>>,
+    /// OPlus only: invoked on finger down/up from fodEventDispatcher
+    /// (installed by BiometricsFingerprint::set_hal_callback). Sends
+    /// CallbackEx.onFingerprintCmd(1201/1202) so the ColorOS framework
+    /// shows its UDFPS touch animation. None on HyperOS.
+    oplus_touch_hook: Mutex<Option<Arc<dyn Fn(bool) + Send + Sync>>>,
 }
 
 impl FodEngineCore {
@@ -59,7 +64,12 @@ impl FodEngineCore {
             sensor_monitor: Mutex::new(None),
             device: Mutex::new(None),
             fdup_tx: Mutex::new(None),
+            oplus_touch_hook: Mutex::new(None),
         })
+    }
+
+    pub fn set_oplus_touch_hook(&self, hook: Option<Arc<dyn Fn(bool) + Send + Sync>>) {
+        *self.oplus_touch_hook.lock().unwrap() = hook;
     }
 
     pub fn is_enabled(&self) -> bool {
@@ -374,6 +384,14 @@ impl FodEngineCore {
         }
     }
 
+    /// Unconditionally turn LocalHBM off (OPlus teardown: the
+    /// fpState=4 transition leaves mode 1 active, which tints the
+    /// ColorOS lockscreen until the next touch).
+    pub fn force_local_hbm_off(&self) {
+        let _ = self.set_local_hbm(0);
+        self.inner.lock().unwrap().lhbm_active = false;
+    }
+
     fn set_local_hbm(&self, mode: i32) -> i32 {
         match self.display_ctl.lock().unwrap().as_ref() {
             Some(d) => d.set_local_hbm(mode),
@@ -482,6 +500,9 @@ impl FodEngineCore {
                     let _ = tx.send((event as i32, param as i32));
                 }
                 self.handle_local_hbm_set(param);
+                if let Some(hook) = self.oplus_touch_hook.lock().unwrap().as_ref() {
+                    hook(param != 0);
+                }
             }
             10 => {
                 self.call_ext_cmd(2, x);
@@ -489,6 +510,22 @@ impl FodEngineCore {
                 self.call_ext_cmd(10, param);
             }
             _ => {}
+        }
+    }
+
+    /// Current FOD touch center (0,0 when the touch monitor is absent).
+    pub fn touch_center(&self) -> (u32, u32) {
+        let (mut x, mut y) = (0u32, 0u32);
+        if let Some(ctl) = self.touch_ctl.lock().unwrap().as_ref() {
+            ctl.get_fod_touch_center_xy(&mut x, &mut y);
+        }
+        (x, y)
+    }
+
+    /// OPlus path: set the touch center from framework pointer coords.
+    pub fn set_touch_center(&self, x: u32, y: u32) {
+        if let Some(ctl) = self.touch_ctl.lock().unwrap().as_ref() {
+            ctl.set_fod_touch_center_xy(x, y);
         }
     }
 
@@ -523,6 +560,7 @@ impl Default for FodEngineCore {
             sensor_monitor: Mutex::new(None),
             device: Mutex::new(None),
             fdup_tx: Mutex::new(None),
+            oplus_touch_hook: Mutex::new(None),
         }
     }
 }

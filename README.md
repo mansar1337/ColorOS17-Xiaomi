@@ -154,6 +154,31 @@ remove the module and reboot
   (`module.prop`, `post-fs-data.sh`; the `mfp-daemon` binary is a
   build artifact copied from `target/`).
 - `init/init.mfp-daemon.rc` — service init-rc (same as the original).
+- OPlus/ColorOS adaptation (branch `oplus-coloros17`): the same binder
+  node is also registered as
+  `vendor.oplus.hardware.biometrics.fingerprint@2.1::IBiometricsFingerprint`
+  with the full interface chain the ColorOS framework expects
+  (oplus@2.1, android@2.3, android@2.2, android@2.1, IBase), so its
+  `castFrom()` calls succeed. Implemented on top of the stock HIDL
+  surface: V2_3 `isUdfps`/`onFingerDown`/`onFingerUp` (codes 11–13),
+  OPlus `setHalCallback`/`sendFingerprintCmd` (codes 14–15) with the
+  `IBiometricsFingerprintClientCallbackEx` (1 = engineering info,
+  2 = fingerprint cmd; 1201/1202 touch down/up) notifications, screen
+  state (cmd 1011) → FodEngineCore power mode, and translation of
+  operation start/end into the `gxzwAnim`/`fpState` conditions the GF
+  HAL needs for capture (ColorOS never sends the Xiaomi extCmd
+  conditions). The daemon also fills in the
+  `persist.vendor.fingerprint.optical.*` props when absent, re-applies
+  the active GF group before enroll/authenticate/enumerate (GF drops
+  it on cancel), and turns LocalHBM fully off at operation end.
+  Verified on a ColorOS 17 (OPlus) DSU system image over the stock
+  vermeer vendor: enroll (including a second fingerprint without a
+  daemon restart), authenticate and the UDFPS touch animation work.
+  Known cosmetic limitation: on the idle lockscreen the ColorOS
+  display/IRIS highlight stack (Pixelworks feature absent on this
+  panel) slightly shifts colors until the finger touches; capture
+  and post-unlock colors are normal. This is in the system/display
+  stack, not the fingerprint HAL.
 - `tools/rawget.c` — raw-binder diagnostic client
   (get/list/enumerate/preauth/auth against a live daemon).
 - `.cargo/config.toml` — cross linker and NDK sysroot (API 33).

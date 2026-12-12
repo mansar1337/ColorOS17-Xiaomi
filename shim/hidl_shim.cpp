@@ -226,6 +226,7 @@ public:
     int64_t readInt64() const;
     uint64_t readUint64() const;
     bool readBool() const;
+    float readFloat() const;
     status_t write(const void* data, size_t len);
     status_t read(void* data, size_t len);
     status_t writeString16(const String16& str);
@@ -448,6 +449,11 @@ int32_t mfp_rust_biometrics_remove(uint32_t gid, uint32_t fid);
 int32_t mfp_rust_biometrics_set_active_group(uint32_t gid, const char* store_path);
 void mfp_rust_biometrics_authenticate(uint64_t operation_id, uint32_t gid);
 void mfp_rust_biometrics_debug(int32_t fd, uint32_t num_options);
+// OPlus ColorOS extension (vendor.oplus...@2.1 IBiometricsFingerprint)
+uint64_t mfp_rust_biometrics_set_hal_callback(uint64_t callback_handle);
+void mfp_rust_biometrics_on_finger_down(int32_t x, int32_t y, float minor, float major);
+void mfp_rust_biometrics_on_finger_up();
+int32_t mfp_rust_oplus_send_cmd(int32_t cmd_id, const uint8_t* data, size_t len);
 int32_t mfp_rust_xiaomi_ext_cmd(uint32_t cmd, uint32_t param);
 void mfp_rust_tunnel_set_notify(uint64_t callback_handle);
 int32_t mfp_rust_tunnel_invoke_command(int32_t cmd, const int8_t* data, size_t len);
@@ -1052,16 +1058,48 @@ struct ServiceDesc {
     ServiceKind kind;
     const char* descriptor;
     uint8_t hash[32];
+    // Optional multi-interface chain (used by the biometrics node so the
+    // OPlus ColorOS framework can castFrom it to V2_3 / vendor.oplus).
+    const char* const* chain;
+    int chain_count;
+    const uint8_t* hashes; // chain_count * 32 bytes, same order as chain
 };
 
 static const uint8_t IBASE_HASH[32] = {
     0xec,0x7f,0xd7,0x9e,0xd0,0x2d,0xfa,0x85,0xbc,0x49,0x94,0x26,0xad,0xae,0x3e,0xbe,
     0x23,0xef,0x05,0x24,0xf3,0xcd,0x69,0x57,0x13,0x93,0x24,0xb8,0x3b,0x18,0xca,0x4c};
 
+// OPlus ColorOS extension chain for the biometrics node. The ColorOS
+// framework castFrom()s the android@2.1 binder to
+// vendor.oplus...@2.1::IBiometricsFingerprint (sendFingerprintCmd /
+// setHalCallback) and to android...@2.3::IBiometricsFingerprint
+// (onFingerDown/onFingerUp/isUdfps); both require these descriptors in
+// interfaceChain(). Hashes verified against
+// vendor.oplus...-V2.1-java.jar Stub.getHashChain().
+static const char* const kBiometricsOplusChain[] = {
+    "vendor.oplus.hardware.biometrics.fingerprint@2.1::IBiometricsFingerprint",
+    "android.hardware.biometrics.fingerprint@2.3::IBiometricsFingerprint",
+    "android.hardware.biometrics.fingerprint@2.2::IBiometricsFingerprint",
+    "android.hardware.biometrics.fingerprint@2.1::IBiometricsFingerprint",
+    "android.hidl.base@1.0::IBase",
+};
+static const uint8_t kBiometricsOplusHashes[5 * 32] = {
+    0x1a,0x7c,0xed,0x98,0x5d,0x86,0xf1,0xa3,0x1c,0x3a,0xc5,0xe8,0x2b,0x5a,0x89,0xb1,
+    0x56,0xec,0x77,0x4b,0x45,0x08,0xbd,0x05,0x0e,0x91,0xa5,0x1e,0x98,0x57,0xfc,0x36,
+    0x7a,0x78,0xe9,0x96,0x3b,0xec,0x0b,0x07,0x1e,0x7d,0x46,0x92,0x8c,0x61,0x00,0xe2,
+    0x17,0x42,0x70,0x89,0x2d,0x3f,0x15,0xaa,0xd0,0x74,0x99,0x7a,0xdf,0x27,0x9a,0xd0,
+    0x14,0x0f,0x8f,0x62,0x10,0x0c,0xcf,0x9c,0xd2,0x82,0xae,0x36,0x85,0xa0,0xf4,0xef,
+    0x0a,0x9f,0x97,0x1d,0x77,0xdf,0xbc,0x73,0x50,0xcc,0xb4,0xe0,0x4c,0xf2,0x95,0xec,
+    0x1f,0xbd,0xc1,0xf8,0x52,0xf8,0xbd,0x2e,0x4a,0x6c,0x5c,0xb3,0x0a,0xc2,0xb7,0x86,
+    0x68,0xc9,0x8d,0xce,0x11,0x8a,0x61,0x76,0x2d,0x40,0x34,0xae,0x85,0x9f,0x43,0xd8,
+    0xec,0x7f,0xd7,0x9e,0xd0,0x2d,0xfa,0x85,0xbc,0x49,0x94,0x26,0xad,0xae,0x3e,0xbe,
+    0x23,0xef,0x05,0x24,0xf3,0xcd,0x69,0x57,0x13,0x93,0x24,0xb8,0x3b,0x18,0xca,0x4c};
+
 static ServiceDesc g_desc_biometrics = {KIND_BIOMETRICS,
     "android.hardware.biometrics.fingerprint@2.1::IBiometricsFingerprint",
     {0x1f,0xbd,0xc1,0xf8,0x52,0xf8,0xbd,0x2e,0x4a,0x6c,0x5c,0xb3,0x0a,0xc2,0xb7,0x86,
-     0x68,0xc9,0x8d,0xce,0x11,0x8a,0x61,0x76,0x2d,0x40,0x34,0xae,0x85,0x9f,0x43,0xd8}};
+     0x68,0xc9,0x8d,0xce,0x11,0x8a,0x61,0x76,0x2d,0x40,0x34,0xae,0x85,0x9f,0x43,0xd8},
+    kBiometricsOplusChain, 5, kBiometricsOplusHashes};
 static ServiceDesc g_desc_xiaomi = {KIND_XIAOMI,
     "vendor.xiaomi.hardware.fingerprintextension@1.0::IXiaomiFingerprint",
     {0xd4,0x43,0x92,0xdc,0x9c,0x20,0xc5,0xd1,0x9d,0x48,0x7e,0x5e,0x68,0x4f,0x2a,0x22,
@@ -1093,6 +1131,14 @@ static const char* kTouchFeatureDesc = "vendor.xiaomi.hw.touchfeature@1.0::ITouc
 static const char* kClientCallbackDesc =
     "android.hardware.biometrics.fingerprint@2.1::IBiometricsFingerprintClientCallback";
 static const char* kBaseDesc = "android.hidl.base@1.0::IBase";
+// OPlus ColorOS extension descriptors (verified against
+// vendor.oplus.hardware.biometrics.fingerprint-V2.1-java.jar).
+static const char* kBiometricsV23Desc =
+    "android.hardware.biometrics.fingerprint@2.3::IBiometricsFingerprint";
+static const char* kOplusBiometricsDesc =
+    "vendor.oplus.hardware.biometrics.fingerprint@2.1::IBiometricsFingerprint";
+static const char* kOplusCallbackExDesc =
+    "vendor.oplus.hardware.biometrics.fingerprint@2.1::IBiometricsFingerprintClientCallbackEx";
 
 static uint64_t g_device_token = 0;
 
@@ -1107,49 +1153,72 @@ static const uint32_t kCodeGetDebugInfo = 0x0f524546;
 static const uint32_t kCodeNotifySyspropsChanged = 0x0f535953;
 static const uint32_t kCodeUnlinkToDeath = 0x0f555444;
 
-static void write_string_vec2(Parcel* p, const char* a, const char* b) {
+static void write_string_vec_n(Parcel* p, const char* const* strs, size_t n) {
     // Parcel element form is 16 bytes: {ptr, u32 size, bool, pad}.
     struct StrHdr { const char* ptr; uint32_t size; bool owns; uint8_t pad[3]; };
-    StrHdr* elemsp = (StrHdr*)malloc(sizeof(StrHdr) * 2); // leaked, see above
-    StrHdr* elems = elemsp;
-    memset(&elems[0], 0, sizeof(elems[0]));
-    memset(&elems[1], 0, sizeof(elems[1]));
-    elems[0].ptr = a;
-    elems[0].size = (uint32_t)strlen(a);
-    elems[1].ptr = b;
-    elems[1].size = (uint32_t)strlen(b);
+    StrHdr* elems = (StrHdr*)calloc(n ? n : 1, sizeof(StrHdr)); // leaked
+    for (size_t i = 0; i < n; i++) {
+        elems[i].ptr = strs[i];
+        elems[i].size = (uint32_t)strlen(strs[i]);
+    }
     VecHdr* hdrp = (VecHdr*)malloc(sizeof(VecHdr));
     VecHdr& hdr = *hdrp;
-    hdr.ptr = elems;
-    hdr.size = 2;
+    hdr.ptr = n ? elems : nullptr;
+    hdr.size = (uint32_t)n;
     hdr.owns = false;
     memset(hdr.pad, 0, sizeof(hdr.pad));
     size_t headerOffset = 0;
     if (p->writeBuffer(&hdr, sizeof(hdr), &headerOffset) != 0) return;
     size_t embeddedOffset = 0;
-    if (p->writeEmbeddedBuffer(elems, sizeof(StrHdr) * 2, &embeddedOffset, headerOffset, 0) != 0) return;
-    hidl_string s0; memset(&s0, 0, sizeof(s0));
-    s0.mBuffer = a; s0.mSize = strlen(a);
-    hidl_string s1; memset(&s1, 0, sizeof(s1));
-    s1.mBuffer = b; s1.mSize = strlen(b);
-    android::hardware::writeEmbeddedToParcel(s0, p, embeddedOffset, 0);
-    android::hardware::writeEmbeddedToParcel(s1, p, embeddedOffset, sizeof(StrHdr));
+    if (n && p->writeEmbeddedBuffer(elems, sizeof(StrHdr) * n, &embeddedOffset,
+                                    headerOffset, 0) != 0) return;
+    for (size_t i = 0; i < n; i++) {
+        hidl_string s; memset(&s, 0, sizeof(s));
+        s.mBuffer = strs[i]; s.mSize = strlen(strs[i]);
+        android::hardware::writeEmbeddedToParcel(s, p, embeddedOffset,
+                                                 i * sizeof(StrHdr));
+    }
+}
+
+static void write_string_vec2(Parcel* p, const char* a, const char* b) {
+    const char* strs[2] = {a, b};
+    write_string_vec_n(p, strs, 2);
+}
+
+static void write_u32_vec(Parcel* p, const uint32_t* data, size_t n) {
+    uint32_t* copy = (uint32_t*)malloc((n ? n : 1) * sizeof(uint32_t)); // leaked
+    if (n) memcpy(copy, data, n * sizeof(uint32_t));
+    VecHdr* hdrp = (VecHdr*)malloc(sizeof(VecHdr));
+    VecHdr& hdr = *hdrp;
+    hdr.ptr = n ? copy : nullptr;
+    hdr.size = (uint32_t)n;
+    hdr.owns = false;
+    memset(hdr.pad, 0, sizeof(hdr.pad));
+    size_t headerOffset = 0;
+    if (p->writeBuffer(&hdr, sizeof(hdr), &headerOffset) != 0) return;
+    size_t embeddedOffset = 0;
+    if (n) p->writeEmbeddedBuffer(copy, n * sizeof(uint32_t), &embeddedOffset,
+                                  headerOffset, 0);
+}
+
+static void write_hash_vec_n(Parcel* p, const uint8_t* hashes, size_t count) {
+    size_t bytes = count * 32;
+    uint8_t* hcopy = (uint8_t*)malloc(bytes ? bytes : 1); // leaked
+    if (bytes) memcpy(hcopy, hashes, bytes);
+    VecHdr* hdrp = (VecHdr*)malloc(sizeof(VecHdr));
+    VecHdr& hdr = *hdrp;
+    hdr.ptr = count ? hcopy : nullptr;
+    hdr.size = (uint32_t)count;
+    hdr.owns = false;
+    memset(hdr.pad, 0, sizeof(hdr.pad));
+    size_t headerOffset = 0;
+    if (p->writeBuffer(&hdr, sizeof(hdr), &headerOffset) != 0) return;
+    size_t embeddedOffset = 0;
+    if (count) p->writeEmbeddedBuffer(hcopy, bytes, &embeddedOffset, headerOffset, 0);
 }
 
 static void write_hash_vec(Parcel* p, const uint8_t* hashes64) {
-    uint8_t* hcopy = (uint8_t*)malloc(64); // leaked: caller buffer may die first
-    memcpy(hcopy, hashes64, 64);
-    hashes64 = hcopy;
-    VecHdr* hdrp = (VecHdr*)malloc(sizeof(VecHdr));
-    VecHdr& hdr = *hdrp;
-    hdr.ptr = hashes64;
-    hdr.size = 2;
-    hdr.owns = false;
-    memset(hdr.pad, 0, sizeof(hdr.pad));
-    size_t headerOffset = 0;
-    if (p->writeBuffer(&hdr, sizeof(hdr), &headerOffset) != 0) return;
-    size_t embeddedOffset = 0;
-    p->writeEmbeddedBuffer(hashes64, 64, &embeddedOffset, headerOffset, 0);
+    write_hash_vec_n(p, hashes64, 2);
 }
 
 static bool handle_ibase(ServiceDesc* desc, uint32_t code, Parcel* data, Parcel* reply) {
@@ -1157,7 +1226,11 @@ static bool handle_ibase(ServiceDesc* desc, uint32_t code, Parcel* data, Parcel*
         case kCodeInterfaceChain: {
             if (!data->enforceInterface(kBaseDesc)) return true;
             write_status_ok(reply);
-            write_string_vec2(reply, desc->descriptor, kBaseDesc);
+            if (desc->chain && desc->chain_count > 0) {
+                write_string_vec_n(reply, desc->chain, (size_t)desc->chain_count);
+            } else {
+                write_string_vec2(reply, desc->descriptor, kBaseDesc);
+            }
             return true;
         }
         case kCodeInterfaceDescriptor: {
@@ -1169,10 +1242,14 @@ static bool handle_ibase(ServiceDesc* desc, uint32_t code, Parcel* data, Parcel*
         case kCodeGetHashChain: {
             if (!data->enforceInterface(kBaseDesc)) return true;
             write_status_ok(reply);
-            uint8_t buf[64];
-            memcpy(buf, desc->hash, 32);
-            memcpy(buf + 32, IBASE_HASH, 32);
-            write_hash_vec(reply, buf);
+            if (desc->hashes && desc->chain_count > 0) {
+                write_hash_vec_n(reply, desc->hashes, (size_t)desc->chain_count);
+            } else {
+                uint8_t buf[64];
+                memcpy(buf, desc->hash, 32);
+                memcpy(buf + 32, IBASE_HASH, 32);
+                write_hash_vec(reply, buf);
+            }
             return true;
         }
         case kCodePing:
@@ -1228,39 +1305,50 @@ static bool handle_ibase(ServiceDesc* desc, uint32_t code, Parcel* data, Parcel*
 // Per-service dispatch
 // ---------------------------------------------------------------------------
 
+// Acquire a framework callback handle in our binder proc (and release
+// the previously acquired one). Without the acquire the driver may
+// reuse the handle number after the framework destroys its session
+// adapter, and callbacks then go to a dead/wrong node.
+static void acquire_callback_handle(uint64_t handle, uint32_t* last) {
+    uint32_t hc = (uint32_t)handle;
+    if (hc == 0) return;
+    {
+        uint32_t cmds[2] = {BC_ACQUIRE, hc};
+        binder_write_read bwr;
+        memset(&bwr, 0, sizeof(bwr));
+        bwr.write_size = sizeof(cmds);
+        bwr.write_buffer = (binder_uintptr_t)cmds;
+        ioctl(g_client.fd, BINDER_WRITE_READ, &bwr);
+    }
+    if (*last != 0 && *last != hc) {
+        uint32_t rel[2] = {0x40046306U /*BC_RELEASE*/, *last};
+        binder_write_read bwr2;
+        memset(&bwr2, 0, sizeof(bwr2));
+        bwr2.write_size = sizeof(rel);
+        bwr2.write_buffer = (binder_uintptr_t)rel;
+        ioctl(g_client.fd, BINDER_WRITE_READ, &bwr2);
+    }
+    *last = hc;
+}
+
 static bool dispatch_biometrics(ServiceDesc* desc, uint32_t code, Parcel* data, Parcel* reply) {
-    if (!data->enforceInterface(desc->descriptor)) return true;
+    // Interface token depends on the method set: codes 1..10 are V2_1
+    // (android token), 11..13 are V2_3 (isUdfps/onFingerDown/onFingerUp),
+    // 14..15 are the OPlus extension. The ColorOS framework calls the
+    // same binder through castFrom() proxies, each writing its own token.
+    const char* expectedToken = desc->descriptor;
+    if (code >= 11 && code <= 13) expectedToken = kBiometricsV23Desc;
+    else if (code >= 14) expectedToken = kOplusBiometricsDesc;
+    if (!data->enforceInterface(expectedToken)) return true;
     switch (code) {
         case 1: {
             uint32_t kind = 0; uintptr_t value = 0;
             uint64_t handle = 0;
             if (read_flat_binder(data, &kind, &value)) handle = (uint64_t)value;
-            // Acquire the callback handle so the driver keeps the ref
-            // (and the handle number) alive for our proc; without this
-            // the handle is freed/reused when the framework destroys
-            // its session adapter, and callbacks go to a dead node.
-            // Release the previous callback handle.
+            (void)kind;
             {
                 static uint32_t last_cb_handle = 0;
-                uint32_t hc = (uint32_t)handle;
-                if (hc != 0) {
-                    uint32_t cmds[2] = {BC_ACQUIRE, hc};
-                    binder_write_read bwr;
-                    memset(&bwr, 0, sizeof(bwr));
-                    bwr.write_size = sizeof(cmds);
-                    bwr.write_buffer = (binder_uintptr_t)cmds;
-                    ioctl(g_client.fd, BINDER_WRITE_READ, &bwr);
-                    (void)kind;
-                    if (last_cb_handle != 0 && last_cb_handle != hc) {
-                        uint32_t rel[2] = {0x40046306U /*BC_RELEASE*/, last_cb_handle};
-                        binder_write_read bwr2;
-                        memset(&bwr2, 0, sizeof(bwr2));
-                        bwr2.write_size = sizeof(rel);
-                        bwr2.write_buffer = (binder_uintptr_t)rel;
-                        ioctl(g_client.fd, BINDER_WRITE_READ, &bwr2);
-                    }
-                    last_cb_handle = hc;
-                }
+                acquire_callback_handle(handle, &last_cb_handle);
             }
             uint64_t token = mfp_rust_biometrics_set_notify(handle);
 
@@ -1346,6 +1434,53 @@ static bool dispatch_biometrics(ServiceDesc* desc, uint32_t code, Parcel* data, 
             write_status_ok(reply);
             // Trailing debugErrno int32 (see cancel above).
             reply->writeInt32(0);
+            return true;
+        }
+        // --- android...@2.3 methods (ColorOS UdfpsHelper casts to V2_3) ---
+        case 11: { // isUdfps(sensorId) -> bool
+            (void)data->readUint32();
+            write_status_ok(reply);
+            reply->writeBool(true);
+            return true;
+        }
+        case 12: { // onFingerDown(x, y, minor, major) -> void
+            int32_t x = data->readInt32();
+            int32_t y = data->readInt32();
+            float minor = data->readFloat();
+            float major = data->readFloat();
+            mfp_rust_biometrics_on_finger_down(x, y, minor, major);
+            write_status_ok(reply);
+            return true;
+        }
+        case 13: { // onFingerUp() -> void
+            mfp_rust_biometrics_on_finger_up();
+            write_status_ok(reply);
+            return true;
+        }
+        // --- vendor.oplus...@2.1 methods ---
+        case 14: { // setHalCallback(callbackEx) -> int64 deviceId
+            uint32_t kind = 0; uintptr_t value = 0;
+            uint64_t handle = 0;
+            if (read_flat_binder(data, &kind, &value)) handle = (uint64_t)value;
+            (void)kind;
+            {
+                static uint32_t last_ex_handle = 0;
+                acquire_callback_handle(handle, &last_ex_handle);
+            }
+            uint64_t token = mfp_rust_biometrics_set_hal_callback(handle);
+            write_status_ok(reply);
+            reply->writeUint64(token);
+            return true;
+        }
+        case 15: { // sendFingerprintCmd(cmdId, vec<int8>) -> int32
+            int32_t cmdId = data->readInt32();
+            uint8_t* bytes = nullptr;
+            size_t len = 0;
+            read_byte_vec(data, &bytes, &len);
+            int32_t rc = mfp_rust_oplus_send_cmd(cmdId, bytes, len);
+            free(bytes);
+            write_status_ok(reply);
+            reply->writeInt32(rc);
             return true;
         }
         default:
@@ -1699,8 +1834,9 @@ static uint32_t manager_get_service(const char* descriptor, const char* instance
     return 0;
 }
 
-static bool manager_add_service(const char* descriptor, const char* instance,
-                                uintptr_t token) {
+static bool manager_add_service_chain(const char* descriptor, const char* instance,
+                                      uintptr_t token, const char* const* chain,
+                                      size_t chain_count) {
     // IServiceManager@1.2::addWithChain (code 12). NOTE: this firmware's
     // hwsm impl treats the first string argument as the *instance* name
     // (it derives the descriptor from chain[0]); sending the full
@@ -1727,7 +1863,11 @@ static bool manager_add_service(const char* descriptor, const char* instance,
         status_t wrc3 = data.p()->writeStrongBinder(hwsp);
         if (wrc3 != 0) return false;
     }
-    write_string_vec2(data.p(), descriptor, kBaseDesc);
+    if (chain && chain_count > 0) {
+        write_string_vec_n(data.p(), chain, chain_count);
+    } else {
+        write_string_vec2(data.p(), descriptor, kBaseDesc);
+    }
     Flattened ff = flatten_parcel(data.p());
     bool txok = g_client.transact(0, 12, 0, *data.p(), *reply.p(),
                                   ff.count ? ff.offsets : nullptr,
@@ -1747,6 +1887,11 @@ static bool manager_add_service(const char* descriptor, const char* instance,
     return ok != 0;
 }
 
+static bool manager_add_service(const char* descriptor, const char* instance,
+                                uintptr_t token) {
+    return manager_add_service_chain(descriptor, instance, token, nullptr, 0);
+}
+
 // ---------------------------------------------------------------------------
 // Exported C API (called from Rust)
 // ---------------------------------------------------------------------------
@@ -1763,6 +1908,17 @@ void mfp_shim_join_rpc_threadpool() {
 
 int mfp_shim_register_service(const char* descriptor, const char* instance) {
     ensure_server();
+    // OPlus ColorOS runs the biometrics service under the vendor.oplus
+    // name as well (same binder node, full interface chain). Registration
+    // may be denied by hwservicemanager on firmwares without an
+    // hwservice_contexts entry for it; callers treat failure as non-fatal
+    // (the framework reaches the node via castFrom() on the android
+    // binder regardless).
+    if (strcmp(descriptor, kOplusBiometricsDesc) == 0) {
+        return manager_add_service_chain(descriptor, instance,
+                                         (uintptr_t)&g_desc_biometrics,
+                                         kBiometricsOplusChain, 5) ? 0 : -1;
+    }
     ServiceDesc* desc = nullptr;
     if (strcmp(descriptor, g_desc_biometrics.descriptor) == 0) desc = &g_desc_biometrics;
     else if (strcmp(descriptor, g_desc_xiaomi.descriptor) == 0) desc = &g_desc_xiaomi;
@@ -1877,6 +2033,38 @@ int mfp_shim_cb_on_enumerate(uint64_t handle, uint32_t fid, uint32_t gid, uint32
     data.p()->writeUint32(rem);
     Flattened f = flatten_parcel(data.p());
     return g_client.transact((uint32_t)handle, 6, TF_ONE_WAY, *data.p(), *reply.p(),
+                             f.count ? f.offsets : nullptr,
+                             f.count * sizeof(binder_size_t), f.buffersSize) ? 0 : -1;
+}
+
+// OPlus CallbackEx (oneway): code 1 = onEngineeringInfoUpdated,
+// code 2 = onFingerprintCmd. Token is the CallbackEx descriptor; there
+// is no deviceId argument on this interface.
+int mfp_shim_cb_ex_on_fingerprint_cmd(uint64_t handle, int32_t cmd_id,
+                                      const uint8_t* result, size_t len,
+                                      uint32_t result_len) {
+    HwParcel data, reply;
+    data.p()->writeInterfaceToken(kOplusCallbackExDesc);
+    data.p()->writeInt32(cmd_id);
+    static const uint8_t kEmptyByte = 0;
+    if (write_byte_vec(data.p(), len ? result : &kEmptyByte, len) != 0) return -1;
+    data.p()->writeUint32(result_len);
+    Flattened f = flatten_parcel(data.p());
+    return g_client.transact((uint32_t)handle, 2, TF_ONE_WAY, *data.p(), *reply.p(),
+                             f.count ? f.offsets : nullptr,
+                             f.count * sizeof(binder_size_t), f.buffersSize) ? 0 : -1;
+}
+
+int mfp_shim_cb_ex_on_engineering_info(uint64_t handle, uint32_t length,
+                                       const uint32_t* keys, size_t nkeys,
+                                       const char* const* values, size_t nvalues) {
+    HwParcel data, reply;
+    data.p()->writeInterfaceToken(kOplusCallbackExDesc);
+    data.p()->writeUint32(length);
+    write_u32_vec(data.p(), keys, nkeys);
+    write_string_vec_n(data.p(), values, nvalues);
+    Flattened f = flatten_parcel(data.p());
+    return g_client.transact((uint32_t)handle, 1, TF_ONE_WAY, *data.p(), *reply.p(),
                              f.count ? f.offsets : nullptr,
                              f.count * sizeof(binder_size_t), f.buffersSize) ? 0 : -1;
 }

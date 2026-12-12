@@ -53,6 +53,29 @@ extern "C" {
     fn android_load_sphal_library_ffi(path: *const c_char, flags: c_int) -> *mut c_void;
 }
 
+#[repr(C)]
+struct Timespec {
+    tv_sec: i64,
+    tv_nsec: i64,
+}
+
+extern "C" {
+    #[link_name = "clock_gettime"]
+    fn clock_gettime_ffi(clk: c_int, ts: *mut Timespec) -> c_int;
+}
+
+/// `SystemClock.uptimeMillis()` equivalent (CLOCK_MONOTONIC, excludes
+/// suspend). Used for the OPlus onFingerprintCmd(1201) timestamp.
+pub fn uptime_millis() -> u64 {
+    const CLOCK_MONOTONIC: c_int = 1;
+    let mut ts = Timespec { tv_sec: 0, tv_nsec: 0 };
+    let rc = unsafe { clock_gettime_ffi(CLOCK_MONOTONIC, &mut ts) };
+    if rc != 0 {
+        return 0;
+    }
+    (ts.tv_sec as u64).saturating_mul(1000) + (ts.tv_nsec as u64) / 1_000_000
+}
+
 pub fn android_log_print(prio: Priority, tag: &str, msg: &str) {
     #[cfg(target_os = "android")]
     {

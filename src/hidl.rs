@@ -40,6 +40,30 @@ pub trait ClientCallbackSender: Send + Sync {
     fn on_error(&self, token: BinderToken, error: i32, vendor: i32) -> i32;
     fn on_removed(&self, token: BinderToken, fid: u32, gid: u32, remaining: u32) -> i32;
     fn on_enumerate(&self, token: BinderToken, fid: u32, gid: u32, remaining: u32) -> i32;
+
+    /// OPlus CallbackEx `onFingerprintCmd(cmdId, result, resultLen)` (code 2,
+    /// oneway). Default: no-op (non-OPlus frameworks never register one).
+    fn oplus_on_fingerprint_cmd(
+        &self,
+        _handle: BinderToken,
+        _cmd_id: i32,
+        _result: &[u8],
+        _result_len: u32,
+    ) -> i32 {
+        0
+    }
+
+    /// OPlus CallbackEx `onEngineeringInfoUpdated(length, keys, values)`
+    /// (code 1, oneway).
+    fn oplus_on_engineering_info(
+        &self,
+        _handle: BinderToken,
+        _length: u32,
+        _keys: &[u32],
+        _values: &[String],
+    ) -> i32 {
+        0
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -148,6 +172,21 @@ extern "C" {
     fn mfp_shim_cb_on_error(token: BinderToken, error: i32, vendor: i32) -> c_int;
     fn mfp_shim_cb_on_removed(token: BinderToken, fid: u32, gid: u32, remaining: u32) -> c_int;
     fn mfp_shim_cb_on_enumerate(token: BinderToken, fid: u32, gid: u32, remaining: u32) -> c_int;
+    fn mfp_shim_cb_ex_on_fingerprint_cmd(
+        handle: BinderToken,
+        cmd_id: i32,
+        result: *const u8,
+        len: usize,
+        result_len: u32,
+    ) -> c_int;
+    fn mfp_shim_cb_ex_on_engineering_info(
+        handle: BinderToken,
+        length: u32,
+        keys: *const u32,
+        nkeys: usize,
+        values: *const *const c_char,
+        nvalues: usize,
+    ) -> c_int;
 
     fn mfp_shim_touch_set_mode_value(mode: i32, value: i32) -> c_int;
     fn mfp_shim_touch_link_to_death() -> c_int;
@@ -181,7 +220,14 @@ impl RpcRuntime for AndroidRuntime {
         unsafe { mfp_shim_join_rpc_threadpool() }
     }
     fn register_biometrics_service(&self) -> i32 {
-        register("android.hardware.biometrics.fingerprint@2.1::IBiometricsFingerprint")
+        let rc = register("android.hardware.biometrics.fingerprint@2.1::IBiometricsFingerprint");
+        // Best-effort: also expose the node under the OPlus ColorOS name
+        // (same binder, full interface chain). hwservicemanager may deny
+        // it on firmwares without an hwservice_contexts entry; the
+        // ColorOS framework still reaches the node via castFrom() on the
+        // android binder, so failure here is not fatal.
+        let _ = register("vendor.oplus.hardware.biometrics.fingerprint@2.1::IBiometricsFingerprint");
+        rc
     }
     fn register_xiaomi_service(&self) -> i32 {
         register("vendor.xiaomi.hardware.fingerprintextension@1.0::IXiaomiFingerprint")
@@ -226,6 +272,46 @@ impl ClientCallbackSender for AndroidCallbackSender {
     }
     fn on_enumerate(&self, t: BinderToken, fid: u32, gid: u32, rem: u32) -> i32 {
         unsafe { mfp_shim_cb_on_enumerate(t, fid, gid, rem) }
+    }
+    fn oplus_on_fingerprint_cmd(
+        &self,
+        h: BinderToken,
+        cmd_id: i32,
+        result: &[u8],
+        result_len: u32,
+    ) -> i32 {
+        unsafe {
+            mfp_shim_cb_ex_on_fingerprint_cmd(
+                h,
+                cmd_id,
+                result.as_ptr(),
+                result.len(),
+                result_len,
+            )
+        }
+    }
+    fn oplus_on_engineering_info(
+        &self,
+        h: BinderToken,
+        length: u32,
+        keys: &[u32],
+        values: &[String],
+    ) -> i32 {
+        let cvals: Vec<std::ffi::CString> = values
+            .iter()
+            .map(|s| std::ffi::CString::new(s.as_str()).unwrap_or_default())
+            .collect();
+        let ptrs: Vec<*const c_char> = cvals.iter().map(|c| c.as_ptr()).collect();
+        unsafe {
+            mfp_shim_cb_ex_on_engineering_info(
+                h,
+                length,
+                keys.as_ptr(),
+                keys.len(),
+                ptrs.as_ptr(),
+                ptrs.len(),
+            )
+        }
     }
 }
 

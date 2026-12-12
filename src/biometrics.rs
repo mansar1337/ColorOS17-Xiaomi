@@ -87,6 +87,18 @@ pub struct BiometricsFingerprint {
     pub fod_core: Arc<FodEngineCore>,
     status: AtomicI32,
     client_cb: Mutex<Option<BinderToken>>,
+    /// OPlus ColorOS CallbackEx handle (set via setHalCallback). Its
+    /// presence enables the OPlus FodEngineCore driving in this object;
+    /// on HyperOS it stays None and all OPlus hooks are inert.
+    oplus_cb: Mutex<Option<BinderToken>>,
+    /// Last fpState (FodEngineCore condition 4) sent by the OPlus hooks,
+    /// -1 = none sent yet for the current operation.
+    oplus_fp_state: Mutex<i32>,
+    /// Last successful setActiveGroup (gid, path); re-applied before
+    /// enroll/authenticate/enumerate because the GF HAL drops its active
+    /// group after cancel (observed as GF_ERROR_NO_GROUP_ID /
+    /// GF_ERROR_INVALID_DATA on the next operation under ColorOS).
+    active_group: Mutex<Option<(u32, String)>>,
     cb_lock: Mutex<()>,
     callback_sender: Arc<dyn ClientCallbackSender>,
     runtime: Arc<dyn RpcRuntime>,
@@ -131,6 +143,9 @@ impl BiometricsFingerprint {
             fod_core: FodEngineCore::get_instance(),
             status: AtomicI32::new(0),
             client_cb: Mutex::new(None),
+            oplus_cb: Mutex::new(None),
+            oplus_fp_state: Mutex::new(-1),
+            active_group: Mutex::new(None),
             cb_lock: Mutex::new(()),
             callback_sender,
             runtime,
@@ -377,6 +392,176 @@ impl BiometricsFingerprint {
         *self.client_cb.lock().unwrap() = Some(token);
     }
 
+    // -----------------------------------------------------------------
+    // OPlus ColorOS extension (vendor.oplus...@2.1)
+    //
+    // ColorOS does not drive the Xiaomi FodEngineCore conditions
+    // (gxzwAnim/powerMode/fpState via IXiaomiFingerprint.extCmd); it
+    // exposes them indirectly through the OPlus extension surface:
+    // onFingerDown/onFingerUp (V2_3), sendFingerprintCmd (screen state
+    // 1011), and expects touch-down/up notifications back through
+    // CallbackEx.onFingerprintCmd(1201/1202). The hooks below translate
+    // those events into the FodEngineCore condition updates the GF HAL
+    // needs for capture (touch area enable + LocalHBM). They are inert
+    // unless the framework registered a CallbackEx via setHalCallback.
+    // -----------------------------------------------------------------
+
+    fn oplus_enabled(&self) -> bool {
+        self.oplus_cb.lock().unwrap().is_some()
+    }
+
+    pub fn set_hal_callback(&self, token: BinderToken) {
+        *self.oplus_cb.lock().unwrap() = Some(token);
+        crate::alog!(sys::LOG_DEBUG, "mfp_service", "setHalCallback (OPlus CallbackEx)");
+        // Route TouchMonitor finger down/up through CallbackEx
+        // onFingerprintCmd(1201/1202): this is what makes the ColorOS
+        // framework show its UDFPS touch animation (dispatchTouchDown).
+        let sender = Arc::clone(&self.callback_sender);
+        self.fod_core.set_oplus_touch_hook(Some(Arc::new(move |down: bool| {
+            if down {
+                let ts = sys::uptime_millis().to_le_bytes();
+                let _ = sender.oplus_on_fingerprint_cmd(token, 1201, &ts, 8);
+            } else {
+                let _ = sender.oplus_on_fingerprint_cmd(token, 1202, &[], 0);
+            }
+        })));
+    }
+
+    /// Operation start: gxzwAnim on + fpState (deduped; repeated cond4
+    /// with lhbmActive would toggle LocalHBM off in the original logic).
+    fn oplus_op_start(&self, fp_state: i32) {
+        if !self.oplus_enabled() {
+            return;
+        }
+        if !self.fod_core.is_enabled() {
+            return;
+        }
+        self.fod_core.fingerprint_condition_update(1, 1);
+        let mut last = self.oplus_fp_state.lock().unwrap();
+        if *last != fp_state {
+            self.fod_core
+                .fingerprint_condition_update(4, fp_state as u32);
+            *last = fp_state;
+        }
+    }
+
+    /// Operation end (teardown order mirrors the HyperOS framework:
+    /// fpState=4 first, then gxzwAnim=0).
+    fn oplus_op_end(&self) {
+        if !self.oplus_enabled() {
+            return;
+        }
+        if !self.fod_core.is_enabled() {
+            return;
+        }
+        {
+            let mut last = self.oplus_fp_state.lock().unwrap();
+            if *last != 4 {
+                self.fod_core.fingerprint_condition_update(4, 4);
+                *last = 4;
+            }
+        }
+        self.fod_core.fingerprint_condition_update(1, 0);
+        // The fpState=4 transition leaves LocalHBM mode 1 active; on
+        // ColorOS that tints the idle lockscreen. Force it fully off;
+        // the next finger down re-enables capture HBM via the dispatcher.
+        self.fod_core.force_local_hbm_off();
+    }
+
+    fn fp_state_for_status(&self) -> i32 {
+        if self.status() == STATUS_ENROLL {
+            1
+        } else {
+            3
+        }
+    }
+
+    /// V2_3 onFingerDown(x, y, minor, major).
+    pub fn on_finger_down(&self, x: i32, y: i32, _minor: f32, _major: f32) {
+        crate::alog!(
+            sys::LOG_DEBUG,
+            "mfp_service",
+            "onFingerDown x={} y={}",
+            x,
+            y
+        );
+        if x > 0 {
+            self.fod_core.set_touch_center(x as u32, y as u32);
+        }
+        self.oplus_op_start(self.fp_state_for_status());
+        self.fod_core.fod_event_dispatcher(1, 1);
+        self.fod_core.set_fod_auth_state(0);
+        // The 1201 notification is sent by the dispatcher hook (above),
+        // shared with the TouchMonitor path.
+    }
+
+    /// V2_3 onFingerUp().
+    pub fn on_finger_up(&self) {
+        crate::alog!(sys::LOG_DEBUG, "mfp_service", "onFingerUp");
+        self.fod_core.fod_event_dispatcher(1, 0);
+    }
+
+    /// OPlus sendFingerprintCmd(cmdId, data). CmdIds per
+    /// FingerprintInternalConstantsEx; unknown -> -1.
+    pub fn send_fingerprint_cmd(&self, cmd_id: i32, data: &[u8]) -> i32 {
+        crate::alog!(
+            sys::LOG_DEBUG,
+            "mfp_service",
+            "sendFingerprintCmd cmd={} len={}",
+            cmd_id,
+            data.len()
+        );
+        match cmd_id {
+            // 1001 camera keymode, 1003/1004 calibration, 1005 auth type,
+            // 1008 touch listener, 1009 log config, 1014/1016 side sensor,
+            // 1020 blind-unlock active node, 1021 refresh rate,
+            // 8000 underwater shutter: accept and ignore.
+            1001 | 1003 | 1004 | 1005 | 1008 | 1009 | 1014 | 1016 | 1020 | 1021
+            | 8000 => 0,
+            // 1002 simulator TP (dumpsys fingerprint tp_notify): 0=down, 1=up.
+            1002 => {
+                match data.first() {
+                    Some(1) => self.on_finger_up(),
+                    _ => {
+                        let (cx, cy) = self.fod_core.touch_center();
+                        self.on_finger_down(cx as i32, cy as i32, 0.0, 0.0);
+                    }
+                }
+                0
+            }
+            // 1006 pause enroll / 1007 continue enroll: the GF device has
+            // no pause slot in fingerprint_device; accept as no-op.
+            1006 | 1007 => 0,
+            1010 => 0, // get enrollment total times: unknown, report 0
+            // 1011 set screen state: 0 = off, 1 = on (LE int32).
+            1011 => {
+                if data.len() >= 4 {
+                    let v = i32::from_le_bytes([data[0], data[1], data[2], data[3]]);
+                    if self.oplus_enabled() && self.fod_core.is_enabled() {
+                        // PowerMode: 2 = screen off, 1 = screen on.
+                        self.fod_core
+                            .fingerprint_condition_update(3, if v == 0 { 2 } else { 1 });
+                    }
+                }
+                0
+            }
+            // 1012 get engineering info: answer with an empty report.
+            1012 => {
+                if let Some(h) = *self.oplus_cb.lock().unwrap() {
+                    let _ = self
+                        .callback_sender
+                        .oplus_on_engineering_info(h, 0, &[], &[]);
+                }
+                0
+            }
+            1013 => 0, // get sensor id: sensor 0
+            // 1023 feature info (lockout mode query): not supported; the
+            // framework then handles lockout timer itself.
+            1023 => 0,
+            _ => -1,
+        }
+    }
+
     /// HIDL preEnroll() generates (uint64_t token) — verified in the
     /// generated BnHw/BpHw code of fingerprint@2.1.so.
     pub fn pre_enroll(&self) -> u64 {
@@ -395,6 +580,8 @@ impl BiometricsFingerprint {
     pub fn enroll(&self, hat: &[u8], gid: u32, timeout_sec: u32) -> i32 {
         crate::alog!(sys::LOG_DEBUG, "mfp_service", "enroll");
         self.set_status(STATUS_ENROLL);
+        self.ensure_active_group();
+        self.oplus_op_start(1);
         let rc = match self.device_ref() {
             Some(dev) => match unsafe { dev.as_ref() } {
                 Some(d) => match d.enroll {
@@ -426,6 +613,7 @@ impl BiometricsFingerprint {
     }
 
     pub fn cancel(&self) -> i32 {
+        self.oplus_op_end();
         crate::alog!(sys::LOG_DEBUG, "mfp_service", "cancel");
         crate::alog!(
             sys::LOG_DEBUG,
@@ -466,6 +654,7 @@ impl BiometricsFingerprint {
             "enumerate currentStatus({})",
             STATUS_ENUMERATE
         );
+        self.ensure_active_group();
         let rc = self.call_dev(|d, p| match d.enumerate {
             Some(f) => unsafe { f(p) },
             None => -1,
@@ -483,16 +672,9 @@ impl BiometricsFingerprint {
         error_filter(rc)
     }
 
-    pub fn set_active_group(&self, gid: u32, store_path: &str) -> i32 {
-        crate::alog!(sys::LOG_DEBUG, "mfp_service", "setActiveGroup gid={} path={}", gid, store_path);
-        if store_path.is_empty() || store_path.len() >= 0x1000 {
-            crate::alog!(sys::LOG_ERROR, "mfp_service", "Bad path length: {}", store_path.len());
-            return -22;
-        }
-        if !sys::access_path(store_path, sys::W_OK) {
-            // Original falls into the generic error return (-22).
-            return -22;
-        }
+    /// Device-level setActiveGroup without validation/logging (shared by
+    /// the HIDL entry point and the group re-apply below).
+    fn apply_active_group(&self, gid: u32, store_path: &str) -> i32 {
         match self.device_ref() {
             Some(dev) => {
                 let rc = match unsafe { dev.as_ref() } {
@@ -517,9 +699,47 @@ impl BiometricsFingerprint {
         }
     }
 
+    /// Re-apply the last successful setActiveGroup before group-dependent
+    /// operations. The GF HAL drops its active group on cancel (next
+    /// enroll/authenticate then fails with GF_ERROR_INVALID_DATA and
+    /// enumerate with GF_ERROR_NO_GROUP_ID); ColorOS does not re-send
+    /// setActiveGroup per operation, HyperOS does.
+    fn ensure_active_group(&self) {
+        let cached = self.active_group.lock().unwrap().clone();
+        if let Some((gid, path)) = cached {
+            let rc = self.apply_active_group(gid, &path);
+            crate::alog!(
+                sys::LOG_DEBUG,
+                "mfp_service",
+                "ensureActiveGroup gid={} rc={}",
+                gid,
+                rc
+            );
+        }
+    }
+
+    pub fn set_active_group(&self, gid: u32, store_path: &str) -> i32 {
+        crate::alog!(sys::LOG_DEBUG, "mfp_service", "setActiveGroup gid={} path={}", gid, store_path);
+        if store_path.is_empty() || store_path.len() >= 0x1000 {
+            crate::alog!(sys::LOG_ERROR, "mfp_service", "Bad path length: {}", store_path.len());
+            return -22;
+        }
+        if !sys::access_path(store_path, sys::W_OK) {
+            // Original falls into the generic error return (-22).
+            return -22;
+        }
+        let rc = self.apply_active_group(gid, store_path);
+        if rc == 0 {
+            *self.active_group.lock().unwrap() = Some((gid, store_path.to_string()));
+        }
+        rc
+    }
+
     pub fn authenticate(&self, operation_id: u64, gid: u32) {
         crate::alog!(sys::LOG_DEBUG, "mfp_service", "start authenticate");
         self.set_status(STATUS_AUTHENTICATE);
+        self.ensure_active_group();
+        self.oplus_op_start(3);
         self.engine.set_anti_mistouch_count(0);
         self.engine.post(EngineMsg::Auth {
             operation_id: operation_id as i64,
@@ -709,6 +929,7 @@ impl BiometricsFingerprint {
                 if rem == 0 {
                     crate::alog!(sys::LOG_DEBUG, "mfp_service", "enroll:enter idle status");
                     self.set_status(STATUS_IDLE);
+                    self.oplus_op_end();
                 }
             }
             4 => {
@@ -739,6 +960,7 @@ impl BiometricsFingerprint {
                 if rem == 0 {
                     crate::alog!(sys::LOG_DEBUG, "mfp_service", "rm:enter idle status");
                     self.set_status(STATUS_IDLE);
+                    self.oplus_op_end();
                 }
             }
             5 => {
@@ -786,6 +1008,7 @@ impl BiometricsFingerprint {
                     self.fod_core.set_fod_auth_state(0);
                     crate::alog!(sys::LOG_DEBUG, "mfp_service", "auth:enter idle status");
                     self.set_status(STATUS_IDLE);
+                    self.oplus_op_end();
                     MISTOUCH_REPORTED.store(false, Ordering::Relaxed);
                 }
             }
@@ -823,6 +1046,7 @@ impl BiometricsFingerprint {
                 // ERROR
                 let raw = msg.error_code();
                 let (error, vendor, enter_idle) = map_error(raw);
+                self.oplus_op_end();
                 crate::alog!(sys::LOG_WARN, "mfp_service", "onError({})", error);
                 if enter_idle {
                     crate::alog!(
@@ -954,6 +1178,45 @@ pub extern "C" fn mfp_rust_biometrics_set_active_group(
 #[no_mangle]
 pub extern "C" fn mfp_rust_biometrics_authenticate(operation_id: u64, gid: u32) {
     BiometricsFingerprint::get_instance_default().authenticate(operation_id, gid);
+}
+
+#[no_mangle]
+pub extern "C" fn mfp_rust_biometrics_set_hal_callback(callback_handle: u64) -> u64 {
+    let this = BiometricsFingerprint::get_instance_default();
+    this.set_hal_callback(callback_handle);
+    match this.device_ref() {
+        Some(dev) => dev.raw() as u64,
+        None => 0,
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn mfp_rust_biometrics_on_finger_down(
+    x: i32,
+    y: i32,
+    minor: f32,
+    major: f32,
+) {
+    BiometricsFingerprint::get_instance_default().on_finger_down(x, y, minor, major);
+}
+
+#[no_mangle]
+pub extern "C" fn mfp_rust_biometrics_on_finger_up() {
+    BiometricsFingerprint::get_instance_default().on_finger_up();
+}
+
+#[no_mangle]
+pub extern "C" fn mfp_rust_oplus_send_cmd(
+    cmd_id: i32,
+    data: *const u8,
+    len: usize,
+) -> i32 {
+    let slice = if data.is_null() || len == 0 {
+        &[][..]
+    } else {
+        unsafe { std::slice::from_raw_parts(data, len) }
+    };
+    BiometricsFingerprint::get_instance_default().send_fingerprint_cmd(cmd_id, slice)
 }
 
 #[no_mangle]
