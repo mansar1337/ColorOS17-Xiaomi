@@ -150,6 +150,8 @@ pub trait RpcRuntime: Send + Sync {
     fn register_fx_tunnel_service(&self) -> i32;
     fn register_sensor_test_service(&self) -> i32;
     fn register_navigation_service(&self) -> i32;
+    /// HAL binary entry (touch-service main).
+    fn register_touch_service(&self) -> i32;
 }
 
 // ---------------------------------------------------------------------------
@@ -231,13 +233,6 @@ impl RpcRuntime for AndroidRuntime {
         // ColorOS framework still reaches the node via castFrom() on the
         // android binder, so failure here is not fatal.
         let _ = register("vendor.oplus.hardware.biometrics.fingerprint@2.1::IBiometricsFingerprint");
-        // Best-effort AIDL stub for the OPlus touch HAL
-        // (vendor.oplus.hardware.touch.IOplusTouch/default): lets the
-        // ColorOS stack drive double-tap-to-wake through its normal
-        // touchWriteNodeFile path, translated in Rust to Xiaomi
-        // TouchFeature mode 14. Denied by servicemanager without an
-        // SEPolicy entry on some firmwares; failure is not fatal.
-        let _ = unsafe { mfp_shim_register_oplus_touch() };
         rc
     }
     fn register_xiaomi_service(&self) -> i32 {
@@ -251,6 +246,9 @@ impl RpcRuntime for AndroidRuntime {
     }
     fn register_navigation_service(&self) -> i32 {
         register("com.fingerprints.extension@3.0::IFingerprintNavigation")
+    }
+    fn register_touch_service(&self) -> i32 {
+        unsafe { mfp_shim_register_oplus_touch() }
     }
 }
 
@@ -473,6 +471,7 @@ mod host_stubs {
         fn register_fx_tunnel_service(&self) -> i32 { 0 }
         fn register_sensor_test_service(&self) -> i32 { 0 }
         fn register_navigation_service(&self) -> i32 { 0 }
+        fn register_touch_service(&self) -> i32 { 0 }
     }
 
     pub struct HostCallbackSender;

@@ -9,3 +9,11 @@ MODDIR=${0%/*}
 if [ "$(getprop ro.gsid.image_running)" = "1" ] && [ ! -f "$MODDIR/no-dsu-autoboot" ]; then
     gsi_tool enable >/dev/null 2>&1
 fi
+
+# Start the displaypanel HAL from its original OPlus path (installed
+# by post-fs-data.sh overlays, or directly from the module dir).
+HALBIN=/odm/bin/hw
+[ -x "$HALBIN/vendor.oplus.hardware.displaypanelfeature@1.0-service" ] || HALBIN="$MODDIR"
+pgrep -f displaypanelfeature@1.0-service >/dev/null 2>&1 || \
+    nohup "$HALBIN/vendor.oplus.hardware.displaypanelfeature@1.0-service" \
+        >/data/local/tmp/displaypanel-hal.log 2>&1 &

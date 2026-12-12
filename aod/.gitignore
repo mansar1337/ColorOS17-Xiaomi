@@ -9,3 +9,9 @@
 # Logs and OS noise
 *.log
 .DS_Store
+
+# Release build output (scripts/build-release.sh)
+/dist
+/ksu-module/vendor.oplus.hardware.displaypanelfeature@1.0-service
+/ksu-module/vendor-oplus-hardware-touch-V2-service
+/hal.zip

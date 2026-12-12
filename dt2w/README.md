@@ -29,3 +29,19 @@ no-op here). Double-tap wakes; FOD-area touch shows the icon.
 Verified on device (Redmi K70 / vermeer, ColorOS 17 DSU):
 double-tap wakes, framework touch-node writes succeed through
 the stub.
+
+## Build / release (HAL binary)
+
+This branch builds a standalone HAL binary named like the
+original: `vendor-oplus-hardware-touch-V2-service`.
+
+```sh
+scripts/build-release.sh   # -> dist/dt2w-v1.0.0/ + coloros17-xiaomi-dt2w-odm.zip
+```
+
+Artifacts: the binary, its init rc, the VINTF manifest fragment,
+and an odm install kit (`odm/` tree with binary/rc/manifest plus
+`odm_file_contexts` / `odm_fs_config` fragments with the original
+OPlus labels — for true odm installs; on the Xiaomi vendor the
+KernelSU module in `ksu-module/` overlays the same files and
+starts the service with the `vendor_mfp-daemon` seclabel).

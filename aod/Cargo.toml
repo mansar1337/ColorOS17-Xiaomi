@@ -2,12 +2,15 @@
 name = "mfp-daemon-rs-vndk33"
 version = "1.0.0"
 edition = "2021"
-description = "Rust rewrite of Xiaomi mfp-daemon (fingerprint@2.1 + fingerprintextension + fx.tunnel FOD daemon), VNDK 33 / Android API 33"
+description = "OPlus displaypanel HAL adapted to the Xiaomi vendor (179 calibrate, 211 fpType=272, AOD features), VNDK 33 / Android API 33"
 license = "ISC"
 
+[lib]
+path = "src/lib.rs"
+
 [[bin]]
-name = "mfp-daemon"
-path = "src/main.rs"
+name = "displaypanel-service"
+path = "src/bin/displaypanel.rs"
 
 [profile.release]
 strip = true

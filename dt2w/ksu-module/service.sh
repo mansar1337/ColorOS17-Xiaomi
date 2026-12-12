@@ -9,3 +9,11 @@ MODDIR=${0%/*}
 if [ "$(getprop ro.gsid.image_running)" = "1" ] && [ ! -f "$MODDIR/no-dsu-autoboot" ]; then
     gsi_tool enable >/dev/null 2>&1
 fi
+
+# Start the touch HAL from its original OPlus path (installed by
+# post-fs-data.sh overlays, or directly from the module dir).
+HALBIN=/odm/bin/hw
+[ -x "$HALBIN/vendor-oplus-hardware-touch-V2-service" ] || HALBIN="$MODDIR"
+pgrep -f vendor-oplus-hardware-touch-V2-service >/dev/null 2>&1 || \
+    nohup "$HALBIN/vendor-oplus-hardware-touch-V2-service" \
+        >/data/local/tmp/touch-hal.log 2>&1 &
