@@ -1,19 +1,20 @@
 # r2w — raise-to-wake для ColorOS 17 DSU на Xiaomi vermeer
 
-> ## ⚠️ БАЗА ЭТОЙ РАБОТЫ / BASE OF THIS WORK
+> ## ⚠️ BASE OF THIS WORK
 >
 > # https://github.com/nischay12089/oplus-sensor-bridge
 >
-> **Вся основа этого фикса — репозиторий
-> [nischay12089/oplus-sensor-bridge](https://github.com/nischay12089/oplus-sensor-bridge)**
-> (автор — Nischay_12089), собран под vermeer без изменения его логики:
-> sub-HAL `sensors.oplusbridge.so`, демон `oplus-sensor-bridged` и
-> перевод событий `xiaomi.sensor.pickup` → OnePlus `pick_up_motion`
-> (тип 22, `0.0` = поднят) взяты оттуда как есть. Здесь — только
-> сборка под vermeer (либы вытянуты из стокового вендора) и
-> упаковка для установки/интеграции в это дерево. Оригинал —
-> **https://github.com/nischay12089/oplus-sensor-bridge** — все
-> вопросы по логике моста туда.
+> **Everything this fix is built on comes from the
+> [nischay12089/oplus-sensor-bridge](https://github.com/nischay12089/oplus-sensor-bridge) repository**
+> (by Nischay_12089): the `sensors.oplusbridge.so` sub-HAL, the
+> `oplus-sensor-bridged` daemon, and the translation of
+> `xiaomi.sensor.pickup` events into the OnePlus `pick_up_motion`
+> convention (type 22, `0.0` = lifted) are taken from there as-is.
+> This branch only builds them for vermeer (vendor libs from the
+> stock vendor) and packages them for installation/integration
+> into this tree. The original project is
+> **https://github.com/nischay12089/oplus-sensor-bridge** — all
+> questions about the bridge logic go there.
 
 ## Зачем
 

@@ -1,12 +1,12 @@
 # ColorOS17-Xiaomi
 
-> ## ⚠️ ВЕТКА `r2w`: БАЗА — [github.com/nischay12089/oplus-sensor-bridge](https://github.com/nischay12089/oplus-sensor-bridge)
+> ## ⚠️ BRANCH `r2w`: BASED ON — [github.com/nischay12089/oplus-sensor-bridge](https://github.com/nischay12089/oplus-sensor-bridge)
 >
-> **Raise-to-wake в этой ветке целиком основан на проекте
-> [nischay12089/oplus-sensor-bridge](https://github.com/nischay12089/oplus-sensor-bridge)**
-> (sub-HAL `sensors.oplusbridge.so` + демон `oplus-sensor-bridged`).
-> Здесь — только сборка под vermeer и упаковка; детали и исходники
-> базы — по ссылке выше. Подробнее: [`r2w/README.md`](r2w/README.md).
+> **Raise-to-wake on this branch is entirely based on the
+> [nischay12089/oplus-sensor-bridge](https://github.com/nischay12089/oplus-sensor-bridge) project**
+> (the `sensors.oplusbridge.so` sub-HAL + the `oplus-sensor-bridged` daemon).
+> This branch only adds the vermeer build and packaging; see the
+> link above for the base sources and details: [`r2w/README.md`](r2w/README.md).
 
 Port fixes for running the Xiaomi `mfp-daemon` rewrite
 (`mfp-daemon-rs-vndk33` @ f22ca58, the ColorOS 17 adaptation via
