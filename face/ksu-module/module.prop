@@ -1,0 +1,6 @@
+id=coloros17_xiaomi_face
+name=ColorOS17 Xiaomi face enroll fix (IFace proxy shim)
+version=1.0.0
+versionCode=1
+author=ColorOS17-Xiaomi
+description=Proxy shim in front of the stock miface AIDL HAL: remaps/drops spurious vendor acquire codes during enroll and replays synthetic progress so ColorOS Settings completes enrollment, for ColorOS 17 DSU over stock vermeer vendor.

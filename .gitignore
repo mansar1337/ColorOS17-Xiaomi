@@ -17,3 +17,4 @@
 
 /dist
 /ksu-module/torchd
+/face/ksu-module/android.hardware.biometrics.face-aidl-service
