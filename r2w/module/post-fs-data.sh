@@ -10,16 +10,16 @@ mount --bind "$MODDIR/system/vendor/etc/sensors/hals.conf" \
     /vendor/etc/sensors/hals.conf 2>/dev/null
 restorecon /vendor/etc/sensors/hals.conf 2>/dev/null
 
-mkdir -p /data/local/tmp/bridge-root
-mount -t tmpfs tmpfs /data/local/tmp/bridge-root 2>/dev/null
-mkdir -p /data/local/tmp/bridge-root/upper /data/local/tmp/bridge-root/work
-cp "$MODDIR/system/vendor/lib64/sensors.oplusbridge.so" \
-   /data/local/tmp/bridge-root/upper/ 2>/dev/null
-chmod 0644 /data/local/tmp/bridge-root/upper/sensors.oplusbridge.so 2>/dev/null
+mkdir -p /data/local/tmp/r2w-root
+mount -t tmpfs tmpfs /data/local/tmp/r2w-root 2>/dev/null
+mkdir -p /data/local/tmp/r2w-root/upper /data/local/tmp/r2w-root/work
+cp "$MODDIR/system/vendor/lib64/sensors.r2wbridge.so" \
+   /data/local/tmp/r2w-root/upper/ 2>/dev/null
+chmod 0644 /data/local/tmp/r2w-root/upper/sensors.r2wbridge.so 2>/dev/null
 mount -t overlay overlay \
-    -o lowerdir=/vendor/lib64,upperdir=/data/local/tmp/bridge-root/upper,workdir=/data/local/tmp/bridge-root/work \
+    -o lowerdir=/vendor/lib64,upperdir=/data/local/tmp/r2w-root/upper,workdir=/data/local/tmp/r2w-root/work \
     /vendor/lib64 2>/dev/null
-restorecon /vendor/lib64/sensors.oplusbridge.so 2>/dev/null
+restorecon /vendor/lib64/sensors.r2wbridge.so 2>/dev/null
 
 # Restore the rfsa/adsp submount hidden by the library overlay
 # (same lowerdirs the platform mount used).

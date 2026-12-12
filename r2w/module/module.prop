@@ -1,6 +1,6 @@
-id=oplus_sensor_bridge
-name=Oplus Sensor Bridge (onyx)
-version=v1.0
+id=coloros17_xiaomi_r2w_bridge
+name=ColorOS17 Xiaomi R2W sensor bridge (own HAL)
+version=1.0.0
 versionCode=1
-author=Nischay_12089
-description=Raise to wake + pick-up AOD for OxygenOS on POCO F7: exposes OnePlus pick_up_motion (type 22) and AMD (33171026) sensors via a Multi-HAL sub-HAL fed from the Xiaomi sensor hub.
+author=ColorOS17-Xiaomi
+description=Own Multi-HAL sub-HAL exposing OnePlus pick_up_motion (type 22) and amd_oplus (33171026) sensors fed from xiaomi.sensor.pickup / motion_detect / stationary_detect by the r2w-bridged daemon. Raise to wake + pick-up AOD on ColorOS 17 DSU over stock vermeer vendor. Concept based on https://github.com/nischay12089/oplus-sensor-bridge

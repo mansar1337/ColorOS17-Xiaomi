@@ -9,3 +9,13 @@
 # Logs and OS noise
 *.log
 .DS_Store
+
+# HAL build artifacts (hal branch copies)
+/ksu-module/vendor.oplus.hardware.displaypanelfeature@1.0-service
+/ksu-module/vendor-oplus-hardware-touch-V2-service
+/*.zip
+
+/dist
+/ksu-module/torchd
+
+/r2w/out/

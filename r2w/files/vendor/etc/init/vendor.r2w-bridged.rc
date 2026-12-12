@@ -1,0 +1,13 @@
+service vendor.r2w-bridged /vendor/bin/hw/r2w-bridged
+    class hal
+    user system
+    group system wakelock graphics
+    capabilities BLOCK_SUSPEND
+    task_profiles ServiceCapacityLow
+
+# The daemon's sensor queue is a connection to sensorservice in
+# system_server and dies with it without notice, so restart the
+# daemon whenever zygote restarts (like init.zygote64.rc does for
+# audioserver, netd, ...). It retries until sensorservice is up.
+on property:init.svc.zygote=restarting
+    restart vendor.r2w-bridged

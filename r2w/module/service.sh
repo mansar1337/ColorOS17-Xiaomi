@@ -8,8 +8,8 @@ MODDIR=${0%/*}
         sleep 2
     done
     while true; do
-        "$MODDIR/bin/oplus-sensor-bridged"
-        log -p w -t OplusSensorBridged "daemon exited ($?), restarting"
+        "$MODDIR/bin/r2w-bridged"
+        log -p w -t R2wSensorBridged "daemon exited ($?), restarting"
         sleep 2
     done
 ) &
