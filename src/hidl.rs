@@ -227,6 +227,11 @@ impl RpcRuntime for AndroidRuntime {
         // ColorOS framework still reaches the node via castFrom() on the
         // android binder, so failure here is not fatal.
         let _ = register("vendor.oplus.hardware.biometrics.fingerprint@2.1::IBiometricsFingerprint");
+        // Minimal OPlus display-panel stub (feature 179 calibrate +
+        // 211 fpType=272 bits 8|4, AOD features): colors + AOD path.
+        // Denied by hwservicemanager without the VINTF fragment the
+        // module overlays; failure here is not fatal.
+        let _ = register("vendor.oplus.hardware.displaypanelfeature@1.0::IDisplayPanelFeature");
         rc
     }
     fn register_xiaomi_service(&self) -> i32 {

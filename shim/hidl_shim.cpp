@@ -454,6 +454,11 @@ uint64_t mfp_rust_biometrics_set_hal_callback(uint64_t callback_handle);
 void mfp_rust_biometrics_on_finger_down(int32_t x, int32_t y, float minor, float major);
 void mfp_rust_biometrics_on_finger_up();
 int32_t mfp_rust_oplus_send_cmd(int32_t cmd_id, const uint8_t* data, size_t len);
+// Display panel feature HAL (xiaomi2oplus, src/display_panel.rs)
+int32_t mfp_rust_display_panel_get(int32_t id, uint32_t* out_vals, uint32_t* out_count);
+int32_t mfp_rust_display_panel_set(int32_t id, const uint32_t* vals, uint32_t count);
+int32_t mfp_rust_display_panel_info(int32_t id, uint8_t* out_buf, uint32_t cap);
+// OPlus touch HAL AIDL stub (translated in Rust, src/touch.rs)
 int32_t mfp_rust_xiaomi_ext_cmd(uint32_t cmd, uint32_t param);
 void mfp_rust_tunnel_set_notify(uint64_t callback_handle);
 int32_t mfp_rust_tunnel_invoke_command(int32_t cmd, const int8_t* data, size_t len);
@@ -1052,6 +1057,7 @@ enum ServiceKind {
     KIND_NAVIGATION,
     KIND_SENSOR_CALLBACK,
     KIND_TOUCH_DEATH,
+    KIND_DISPLAY_PANEL,
 };
 
 struct ServiceDesc {
@@ -1120,6 +1126,17 @@ static ServiceDesc g_desc_sensor_cb = {KIND_SENSOR_CALLBACK,
     "android.frameworks.sensorservice@1.0::IEventQueueCallback",
     {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0}};
 static ServiceDesc g_desc_touch_death = {KIND_TOUCH_DEATH, "", {0}};
+// OPlus ColorOS display panel feature stub. Without this service the
+// ColorOS keyguard cannot query FOD color-calibration support
+// (feature 179) and forces the secure color mode to 0, shifting
+// lockscreen colors (oversaturated wallpaper, dimmed clock) on this
+// panel. The stub reports calibrate support and FOD color support and
+// accepts all sets as no-ops. Hash verified against
+// vendor.oplus...displaypanelfeature-V1.0-java Stub.getHashChain().
+static ServiceDesc g_desc_display_panel = {KIND_DISPLAY_PANEL,
+    "vendor.oplus.hardware.displaypanelfeature@1.0::IDisplayPanelFeature",
+    {0x4e,0xc1,0x74,0x20,0xf5,0x96,0x21,0x68,0x95,0xef,0x5d,0x88,0xd4,0x17,0xfb,0x4b,
+     0x6d,0x9f,0x47,0x8b,0x54,0x7b,0x9f,0xfd,0xd9,0xd5,0x8b,0x3a,0x43,0x55,0x0d,0x54}};
 
 static uintptr_t TOUCH_DEATH_TOKEN = (uintptr_t)&g_desc_touch_death;
 static uintptr_t SENSOR_CB_TOKEN = (uintptr_t)&g_desc_sensor_cb;
@@ -1488,6 +1505,58 @@ static bool dispatch_biometrics(ServiceDesc* desc, uint32_t code, Parcel* data, 
     }
 }
 
+// OPlus display panel feature HAL (xiaomi2oplus): logic lives in Rust
+// (src/display_panel.rs) on top of Xiaomi's disp_feature interface;
+// this dispatcher only marshals parcels. Reply formats verified
+// against the V1_0 Java Proxy: synchronous replies
+// (Status + int32 ret [+ vec]), not binder callbacks.
+static bool dispatch_display_panel(ServiceDesc* desc, uint32_t code, Parcel* data, Parcel* reply) {
+    if (!data->enforceInterface(desc->descriptor)) return true;
+    switch (code) {
+        case 1: { // getDisplayPanelFeatureValue(id) -> (int32, vec<int32>)
+            int32_t id = data->readInt32();
+            uint32_t vals[16];
+            uint32_t count = 0;
+            int32_t ret = mfp_rust_display_panel_get(id, vals, &count);
+            __android_log_print(4, "shimdp", "getPanelFeature id=%d ret=%d val=%u", id, ret,
+                                count ? vals[0] : 0);
+            write_status_ok(reply);
+            reply->writeInt32(ret);
+            write_u32_vec(reply, vals, count);
+            return true;
+        }
+        case 2: { // setDisplayPanelFeatureValue(id, vec<int32>) -> int32
+            int32_t id = data->readInt32();
+            uint8_t* bytes = nullptr;
+            size_t len = 0;
+            read_byte_vec(data, &bytes, &len);
+            int32_t ret = mfp_rust_display_panel_set(
+                id, reinterpret_cast<const uint32_t*>(bytes), (uint32_t)(len / 4));
+            uint32_t first_val = (bytes && len >= 4) ? reinterpret_cast<const uint32_t*>(bytes)[0] : 0;
+            free(bytes);
+            __android_log_print(4, "shimdp", "setPanelFeature id=%d val=%u ret=%d", id, first_val, ret);
+            write_status_ok(reply);
+            reply->writeInt32(ret);
+            return true;
+        }
+        case 3: { // getDisplayPanelInfo(id) -> (int32, vec<string>)
+            int32_t id = data->readInt32();
+            char buf[256];
+            int32_t ret = mfp_rust_display_panel_info(id, reinterpret_cast<uint8_t*>(buf),
+                                                      sizeof(buf));
+            write_status_ok(reply);
+            reply->writeInt32(ret);
+            // One string (possibly empty): a null/empty vec crashes the
+            // Java Proxy's readStringVector on this firmware.
+            const char* strs[1] = {buf};
+            write_string_vec_n(reply, strs, 1);
+            return true;
+        }
+        default:
+            return false;
+    }
+}
+
 static bool dispatch_xiaomi(ServiceDesc* desc, uint32_t code, Parcel* data, Parcel* reply) {
     if (code != 1) return false;
     if (!data->enforceInterface(desc->descriptor)) return true;
@@ -1572,6 +1641,7 @@ static ServiceDesc* desc_for_token(uintptr_t token) {
     if (token == (uintptr_t)&g_desc_navigation) return &g_desc_navigation;
     if (token == (uintptr_t)&g_desc_sensor_cb) return &g_desc_sensor_cb;
     if (token == (uintptr_t)&g_desc_touch_death) return &g_desc_touch_death;
+    if (token == (uintptr_t)&g_desc_display_panel) return &g_desc_display_panel;
     return nullptr;
 }
 
@@ -1657,6 +1727,7 @@ static bool service_incoming_txn(const binder_transaction_data& tr,
             switch (desc->kind) {
                 case KIND_BIOMETRICS: handled = dispatch_biometrics(desc, tr.code, data.p(), reply.p()); break;
                 case KIND_XIAOMI: handled = dispatch_xiaomi(desc, tr.code, data.p(), reply.p()); break;
+                case KIND_DISPLAY_PANEL: handled = dispatch_display_panel(desc, tr.code, data.p(), reply.p()); break;
                 case KIND_TUNNEL: handled = dispatch_tunnel(desc, tr.code, data.p(), reply.p()); break;
                 case KIND_SENSORTEST: handled = dispatch_sensortest(desc, tr.code, data.p(), reply.p()); break;
                 case KIND_NAVIGATION: handled = dispatch_navigation(desc, tr.code, data.p(), reply.p()); break;
@@ -1925,6 +1996,7 @@ int mfp_shim_register_service(const char* descriptor, const char* instance) {
     else if (strcmp(descriptor, g_desc_tunnel.descriptor) == 0) desc = &g_desc_tunnel;
     else if (strcmp(descriptor, g_desc_sensortest.descriptor) == 0) desc = &g_desc_sensortest;
     else if (strcmp(descriptor, g_desc_navigation.descriptor) == 0) desc = &g_desc_navigation;
+    else if (strcmp(descriptor, g_desc_display_panel.descriptor) == 0) desc = &g_desc_display_panel;
     if (!desc) return -1;
     return manager_add_service(descriptor, instance, (uintptr_t)desc) ? 0 : -1;
 }
@@ -2152,6 +2224,19 @@ int mfp_shim_touch_unlink_to_death() {
     call_hidden(fn, ret, svc.get(), &recip);
     return *(int32_t*)ret == 0 ? 0 : -1;
 #endif
+}
+
+int mfp_shim_touch_get_mode_value(int32_t mode) {
+    auto svc = get_touch_service();
+    if (!svc.get()) return -1000;
+    using Fn = void (*)(void*, int32_t, int32_t);
+    Fn fn = (Fn)(*(void***)svc.get())[14]; // getTouchModeCurValue at +0x70
+    if (!fn) return -1000;
+    alignas(8) uint8_t ret[64];
+    memset(ret, 0, sizeof(ret));
+    call_hidden(fn, ret, svc.get(), 0, mode);
+    if (*(int32_t*)ret != 0) return -1000;
+    return *(int32_t*)(ret + 36);
 }
 
 int mfp_shim_touch_set_mode_value(int32_t mode, int32_t value) {

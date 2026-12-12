@@ -3,6 +3,7 @@
 
 pub mod biometrics;
 pub mod display;
+pub mod display_panel;
 pub mod dummy;
 pub mod engine;
 pub mod fod;
@@ -57,6 +58,14 @@ fn ensure_oplus_props() {
             sys::property_set(key, value);
         }
     }
+    // Keep ColorOS SystemUI from forcing its secure FOD color mode
+    // (oplus_customize_color_mode=0) while the fingerprint icon is
+    // highlighted: OnScreenHighLightControl.colorModeControl skips the
+    // forcing when this prop is "1" (it stands in for the panel-HAL
+    // feature-179 calibrate-support answer this vendor cannot give).
+    // Best-effort from this domain; post-fs-data.sh sets them as root.
+    sys::property_set("ro.oplus.display.colormode.systemui_disable_switch", "1");
+    sys::property_set("ro.oplus.display.iris_systemui_disable_switch", "1");
 }
 
 fn main() -> std::process::ExitCode {

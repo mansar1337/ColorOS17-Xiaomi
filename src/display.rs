@@ -7,6 +7,14 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 pub const DISP_FEATURE_PATH: &str = "/dev/mi_display/disp_feature";
+/// Xiaomi panel doze-brightness node (mi_display): writing the AOD
+/// level here is what lights the panel in doze/ULPS on this vendor
+/// (the OPlus reference drives the equivalent via /dev/oplus_display
+/// AOD ioctls instead).
+pub const DOZE_BRIGHTNESS_PATH: &str = "/sys/class/mi_display/disp-DSI-0/doze_brightness";
+/// mi_display sysfs parameter file (features written as "<id> <value>"):
+/// 16 = aod_to_normal, 26 = doze_state (used by the AOD exit restore).
+pub const DISP_PARAM_PATH: &str = "/sys/class/mi_display/disp-DSI-0/disp_param";
 /// MI_DISP ioctl REGISTER_EVENT (0x400c4407)
 pub const IOCTL_REGISTER_EVENT: u64 = 0x400c_4407;
 /// setLocalHBM ioctl (0x400c440e)
@@ -73,6 +81,8 @@ pub struct DisplayFeatureCtl {
     thread: Mutex<Option<std::thread::JoinHandle<()>>>,
     brightness: Arc<AtomicU64>,
     capturing: Arc<AtomicBool>,
+    saw_doze_low: AtomicBool,
+    ever_normal: AtomicBool,
 }
 
 impl DisplayFeatureCtl {
@@ -83,6 +93,8 @@ impl DisplayFeatureCtl {
             thread: Mutex::new(None),
             brightness: Arc::new(AtomicU64::new(0)),
             capturing: Arc::new(AtomicBool::new(false)),
+            saw_doze_low: AtomicBool::new(false),
+            ever_normal: AtomicBool::new(false),
         })
     }
 
@@ -111,6 +123,61 @@ impl DisplayFeatureCtl {
             crate::alog_notag!(sys::LOG_ERROR, "could not open {}\n", DISP_FEATURE_PATH);
         }
         *self.fd.lock().unwrap() = fd;
+        // AOD: arm the panel doze brightness at startup (the ColorOS
+        // SF/PowerManager stack never calls the panel HAL SET7 on
+        // this vendor, and its doze brightness config is 0, so
+        // without this the panel stays dark in doze). The driver
+        // clears the node on wake, so a guard re-arms it — but only
+        // while a doze episode is active (saw_doze_low): writing 1
+        // while the panel is normally on re-applies doze scaling
+        // after wake (dim/low-fps), and writes during boot panel
+        // init flicker. Doze-exit restore (aod_to_normal) is driven
+        // by the brightness_clone event handler below.
+        self.set_doze_brightness(1);
+        let guard = Arc::clone(self);
+        let spawned = std::thread::Builder::new()
+            .name("MfpDozeGuard".to_string())
+            .spawn(move || guard.doze_guard_loop())
+            .is_ok();
+        if !spawned {
+            crate::alog_notag!(sys::LOG_ERROR, "Run MfpDozeGuard failed!");
+        }
+    }
+
+    fn doze_guard_loop(&self) {
+        loop {
+            if self.saw_doze_low.load(Ordering::Relaxed)
+                && self.read_doze_brightness().as_deref() != Some("1")
+            {
+                self.set_doze_brightness(1);
+            }
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+    }
+
+    fn read_doze_brightness(&self) -> Option<String> {
+        let fd = sys::open_path(DOZE_BRIGHTNESS_PATH, sys::O_RDONLY | sys::O_CLOEXEC);
+        if fd < 0 {
+            return None;
+        }
+        let mut buf = [0u8; 16];
+        let n = sys::read_fd(fd, &mut buf);
+        let _ = sys::close_fd(fd);
+        if n <= 0 {
+            return None;
+        }
+        Some(String::from_utf8_lossy(&buf[..n as usize]).trim().to_string())
+    }
+
+    fn write_disp_param(&self, id: u32, value: u32) -> i32 {
+        let fd = sys::open_path(DISP_PARAM_PATH, sys::O_WRONLY | sys::O_CLOEXEC);
+        if fd < 0 {
+            return -1;
+        }
+        let buf = format!("{} {}", id, value);
+        let n = sys::write_fd(fd, buf.as_bytes());
+        let _ = sys::close_fd(fd);
+        if n < 0 { -1 } else { 0 }
     }
 
     /// `setLocalHBM(mode)` (0xf7e0).
@@ -131,6 +198,27 @@ impl DisplayFeatureCtl {
         } else {
             crate::alog_notag!(sys::LOG_ERROR, "{}, invalid parameter\n", "setLocalHBM");
             -1
+        }
+    }
+
+    /// Write the panel doze brightness level (AOD): 1 = doze lit at
+    /// the default low brightness, 0 = panel off. Called from the
+    /// panel-feature stub on SET_DISPLAY_PANEL_AOD.
+    pub fn set_doze_brightness(&self, value: u32) -> i32 {
+        let fd = sys::open_path(DOZE_BRIGHTNESS_PATH, sys::O_WRONLY | sys::O_CLOEXEC);
+        if fd < 0 {
+            return -1;
+        }
+        let buf = value.to_string();
+        let n = sys::write_fd(fd, buf.as_bytes());
+        let _ = sys::close_fd(fd);
+        if n < 0 {
+            // Driver rejects writes in some power states (e.g. panel
+            // suspended); the guard retries — stay quiet here.
+            -1
+        } else {
+            crate::alog_notag!(sys::LOG_DEBUG, "doze_brightness:{}", value);
+            0
         }
     }
 
@@ -229,6 +317,29 @@ impl DisplayFeatureCtl {
                 crate::alog_notag!(sys::LOG_ERROR, "Invalid Backlight value\n");
             } else {
                 self.brightness.store(ev.value as i64 as u64, Ordering::Relaxed);
+                // Doze-exit restore: brightness_clone drops to doze
+                // levels (or 0 at suspend) while dozing; on return
+                // to normal levels (once per doze episode) tell the
+                // panel to leave aod mode (aod_to_normal[16]=1,
+                // doze_state[26]=0) — verified on device to restore
+                // normal brightness/fps after deep-doze wake.
+                // ever_normal gates out the boot-time init sequence.
+                if ev.value <= 500 {
+                    if self.ever_normal.load(Ordering::Relaxed) {
+                        self.saw_doze_low.store(true, Ordering::Relaxed);
+                    }
+                } else {
+                    self.ever_normal.store(true, Ordering::Relaxed);
+                    if self.saw_doze_low.swap(false, Ordering::Relaxed) {
+                        crate::alog_notag!(
+                            sys::LOG_DEBUG,
+                            "aod exit (brightness {}), writing aod_to_normal+doze_state0",
+                            ev.value
+                        );
+                        self.write_disp_param(16, 1);
+                        self.write_disp_param(26, 0);
+                    }
+                }
             }
             return;
         }
