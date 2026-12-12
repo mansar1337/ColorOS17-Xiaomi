@@ -148,6 +148,8 @@ pub trait RpcRuntime: Send + Sync {
     fn register_fx_tunnel_service(&self) -> i32;
     fn register_sensor_test_service(&self) -> i32;
     fn register_navigation_service(&self) -> i32;
+    /// HAL binary entry (displaypanel-service main).
+    fn register_displaypanel_service(&self) -> i32;
 }
 
 // ---------------------------------------------------------------------------
@@ -227,11 +229,6 @@ impl RpcRuntime for AndroidRuntime {
         // ColorOS framework still reaches the node via castFrom() on the
         // android binder, so failure here is not fatal.
         let _ = register("vendor.oplus.hardware.biometrics.fingerprint@2.1::IBiometricsFingerprint");
-        // Minimal OPlus display-panel stub (feature 179 calibrate +
-        // 211 fpType=272 bits 8|4, AOD features): colors + AOD path.
-        // Denied by hwservicemanager without the VINTF fragment the
-        // module overlays; failure here is not fatal.
-        let _ = register("vendor.oplus.hardware.displaypanelfeature@1.0::IDisplayPanelFeature");
         rc
     }
     fn register_xiaomi_service(&self) -> i32 {
@@ -245,6 +242,9 @@ impl RpcRuntime for AndroidRuntime {
     }
     fn register_navigation_service(&self) -> i32 {
         register("com.fingerprints.extension@3.0::IFingerprintNavigation")
+    }
+    fn register_displaypanel_service(&self) -> i32 {
+        register("vendor.oplus.hardware.displaypanelfeature@1.0::IDisplayPanelFeature")
     }
 }
 
@@ -464,6 +464,7 @@ mod host_stubs {
         fn register_fx_tunnel_service(&self) -> i32 { 0 }
         fn register_sensor_test_service(&self) -> i32 { 0 }
         fn register_navigation_service(&self) -> i32 { 0 }
+        fn register_displaypanel_service(&self) -> i32 { 0 }
     }
 
     pub struct HostCallbackSender;

@@ -33,3 +33,19 @@ only the AOD topic; see `main` for the combined tree and `fod` /
 Verified on device (Redmi K70 / vermeer, ColorOS 17 DSU): AOD lit
 in doze, no boot flicker, correct brightness/FPS after deep-doze
 wake, lockscreen colors not forced.
+
+## Build / release (HAL binary)
+
+This branch builds a standalone HAL binary named like the
+original: `vendor.oplus.hardware.displaypanelfeature@1.0-service`.
+
+```sh
+scripts/build-release.sh   # -> dist/aod-v1.0.0/ + coloros17-xiaomi-aod-odm.zip
+```
+
+Artifacts: the binary, its init rc, the VINTF manifest fragment,
+and an odm install kit (`odm/` tree with binary/rc/manifest plus
+`odm_file_contexts` / `odm_fs_config` fragments with the original
+OPlus labels — for true odm installs; on the Xiaomi vendor the
+KernelSU module in `ksu-module/` overlays the same files and
+starts the service with the `vendor_mfp-daemon` seclabel).
