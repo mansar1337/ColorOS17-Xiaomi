@@ -1,0 +1,11 @@
+[package]
+name = "torchd"
+version = "1.1.0"
+edition = "2021"
+description = "Maps the ColorOS QS flashlight slider steps to real PMIC torch currents on the Xiaomi vendor (cameraserver torch listener + qti-flash LED control)"
+license = "ISC"
+
+[profile.release]
+strip = true
+opt-level = 2
+panic = "abort"

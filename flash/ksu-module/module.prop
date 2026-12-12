@@ -1,0 +1,6 @@
+id=coloros17_xiaomi_flash
+name=ColorOS17 Xiaomi flashlight brightness fix
+version=1.1.0
+versionCode=2
+author=ColorOS17-Xiaomi
+description=torchd: maps the ColorOS QS slider steps (1..4) to real PMIC torch currents on the Xiaomi vendor, for ColorOS 17 DSU over stock vermeer vendor. Deploy alongside the fod module.

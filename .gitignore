@@ -14,3 +14,6 @@
 /ksu-module/vendor.oplus.hardware.displaypanelfeature@1.0-service
 /ksu-module/vendor-oplus-hardware-touch-V2-service
 /*.zip
+
+/dist
+/ksu-module/torchd

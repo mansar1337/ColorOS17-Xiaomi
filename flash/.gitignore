@@ -1,0 +1,16 @@
+# Cargo build artifacts
+/target
+
+# Built binaries (produced by `cargo build`; copies for deployment)
+# /ksu-module/mfp-daemon  — built via `cargo build --target aarch64-linux-android --release`
+/ksu-module/mfp-daemon
+/tools/rawget
+
+# Logs and OS noise
+*.log
+.DS_Store
+
+# Release build output (scripts/build-release.sh)
+/dist
+/ksu-module/torchd
+/*.zip

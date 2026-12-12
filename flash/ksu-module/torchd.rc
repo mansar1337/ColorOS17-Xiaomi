@@ -1,0 +1,5 @@
+service vendor.torchd /odm/bin/hw/torchd daemon
+    class hal
+    user system
+    group system camera
+    seclabel u:r:vendor_mfp-daemon:s0
