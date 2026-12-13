@@ -1,15 +1,31 @@
 # ColorOS17-Xiaomi — vibrator (O-Haptics bridge)
 
+> ## ⚠️ REFERENCE WORK TAKEN FROM
+>
+> # https://github.com/nischay12089/Oplus-vibrator-feature
+>
+> **The reference work for this topic was taken from the
+> [nischay12089/Oplus-vibrator-feature](https://github.com/nischay12089/Oplus-vibrator-feature)
+> repository** (by Nischay_12089): the O-Haptics bridge service
+> (`tools/oplus_vibrator/vibrator_service.cpp` — an
+> `IVibrator/default` + `IOplusVibrator` front-end translating the
+> OnePlus calling convention into Xiaomi `IVibratorExt` calls on
+> top of the stock `vendor.xiaomi.hardware.vibratorfeature` HAL)
+> and the OnePlus waveform library (`*_RTP.bin`) originate there.
+> **This topic is our integration of that work for vermeer**
+> (module packaging and overlays in `ksu-module/`, the x1.5 gain
+> patch in `patches/bridge-gain.patch`, the tree drop-in under
+> `redmik70-os4/odm` + cos17, built by `build-module.sh` from the
+> pinned upstream commit). All credit for the original bridge
+> idea, logic and waveform library:
+> **https://github.com/nischay12089/Oplus-vibrator-feature**.
+
 OnePlus O-Haptics (touch haptics, soft/default touch style, intensity,
 RichTap HE via Xiaomi's AAC engine) on the Xiaomi vermeer vibrator HAL,
 for the ColorOS 17 DSU over the stock HyperOS vendor.
 
-## Reference work
-
-The bridge service and the OnePlus waveform library come from
-https://github.com/nischay12089/Oplus-vibrator-feature
-(pinned at commit `29c10383f70ce6a786487017eb671e9491f184a5` in
-`build-module.sh`). Nothing in the framework or in Xiaomi's HAL is
+Pinned upstream commit: `29c10383f70ce6a786487017eb671e9491f184a5`
+(see `build-module.sh`). Nothing in the framework or in Xiaomi's HAL is
 patched: the bridge registers `android.hardware.vibrator.IVibrator/default`
 like OnePlus' `vendor.oplus.vibrator` does, translates the OnePlus
 calling convention (`setAmplitude(1 + strength/2400)` side channel,
