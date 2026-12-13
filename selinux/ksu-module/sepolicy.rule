@@ -152,3 +152,5 @@ allow vendor_mfp-daemon default_android_hwservice hwservice_manager add;
 allow vendor_mfp-daemon default_android_hwservice hwservice_manager find;
 allow ksu default_android_hwservice hwservice_manager add;
 allow ksu default_android_hwservice hwservice_manager find;
+# vibrator firmware overlay files live on tmpfs (module upperdir)
+allow hal_vibrator_default tmpfs file { read open getattr map };
