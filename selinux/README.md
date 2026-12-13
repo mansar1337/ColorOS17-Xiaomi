@@ -3,8 +3,10 @@
 The stock boot image cmdline is `androidboot.selinux=permissive`, so
 this DSU always boots permissive. The `zz_coloros17_selinux` module
 (`ksu-module/`, id sorts last) makes the port work under **enforcing**
-and flips the kernel to enforcing at post-fs-data (service.sh
-re-asserts it as a backstop):
+and flips the kernel to enforcing at late_start (service.sh,
+last by module id — deliberately NOT at post-fs-data: flipping
+before class hal hung the boot on the logo, DSU policy mismatches
+deadlock early services):
 
 - `sepolicy.rule` — every rule this port needed, found empirically by
   flipping enforcing on and collecting AVC denials per subsystem:
@@ -36,12 +38,11 @@ re-asserts it as a backstop):
   `/my_product/app|del-app` (Gboard, Via — no file_contexts entries
   in the image, hence `unlabeled` and unreadable under enforcing)
   as `system_file` copies bound over the sources.
-- `post-fs-data.sh` ends with `setenforce 1` (after all overlays/
-  binds, before class hal): booting enforcing from that point
-  avoids the permissive-window AVC flood of service init, which
-  visibly lags the boot animation. The APK staging skips the
-  re-copy when the source APK stamp is unchanged.
-- `service.sh` — `setenforce 1` backstop (runs last by module id).
+- `post-fs-data.sh` deliberately does **not** setenforce (the
+  early flip hangs the boot; see above). The APK staging skips
+  the re-copy when the source APK stamp is unchanged.
+- `service.sh` — `setenforce 1` at late_start (runs last by
+  module id, after every other module daemon launched).
 
 Tree side (already applied in `redmik70-os4` + cos17, for the next
 DSU image build): our `/odm/bin/hw` binaries relabeled
