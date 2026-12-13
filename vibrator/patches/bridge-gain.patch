@@ -1,0 +1,70 @@
+diff --git a/tools/oplus_vibrator/vibrator_service.cpp b/tools/oplus_vibrator/vibrator_service.cpp
+index 639b174..7bd22e5 100644
+--- a/tools/oplus_vibrator/vibrator_service.cpp
++++ b/tools/oplus_vibrator/vibrator_service.cpp
+@@ -218,6 +218,7 @@ bool xmSetAmplitudeExt(AIBinder* ext, float g, int32_t type) {
+ 
+ // ---- OnePlus calling convention ------------------------------------------------------------------------
+ std::mutex gStyleLock;
++constexpr float kGainBoost = 1.5f;  // ColorOS17-Xiaomi: stronger haptics on vermeer
+ float gPendingGain = -1.f;   // from setAmplitude(1 + g), consumed by the next perform()
+ bool gSoftStyle = false;
+ 
+@@ -231,17 +232,25 @@ binder_status_t vibSetAmplitude(const AParcel* in, AParcel* out) {
+     float a = 0;
+     int32_t pos = AParcel_getDataPosition(in);
+     AParcel_readFloat(in, &a);
+-    if (a <= 1.0f) {   // a plain amplitude for on()/waveforms: Xiaomi handles it
+-        AParcel_setDataPosition(in, pos);
+-        return forward(VIB_SET_AMPLITUDE, in, out);
++    if (a <= 1.0f) {   // a plain amplitude for on()/waveforms: boost, then forward
++        float boosted = a * kGainBoost;
++        if (boosted > 1.0f) boosted = 1.0f;
++        Backend::Ref b;
++        gBackend.get(b);
++        if (!b) return exception(out, EX_ILLEGAL_STATE);
++        AParcel* xin = nullptr;
++        binder_status_t st = AIBinder_prepareTransaction(b.vib, &xin);
++        if (st != STATUS_OK) return st;
++        AParcel_writeFloat(xin, boosted);
++        return call(b.vib, VIB_SET_AMPLITUDE, &xin, out);
+     }
+     std::lock_guard<std::mutex> g(gStyleLock);
+     if (a == 10000.f || a == 10001.f) {
+         gSoftStyle = a == 10001.f;               // touch style: default / soft
+     } else if (a <= 2.0f) {
+-        gPendingGain = a - 1.0f;                 // per-effect gain: strength / 2400
++        gPendingGain = (a - 1.0f) * kGainBoost;  // per-effect gain: strength / 2400, boosted
+     } else {
+-        gPendingGain = 1.0f;                     // COUI widgets can ask for more than 2400
++        gPendingGain = 1.0f * kGainBoost;        // COUI widgets can ask for more than 2400
+     }
+     return ok(out);
+ }
+@@ -619,7 +628,7 @@ void performHe(int looper, int interval, int amplitude, int freq, const std::vec
+     bool multi = false, replaces = true;   // a new pattern replaces a running one; a 2nd HE 2.0 packet extends it
+     {
+         std::lock_guard<std::mutex> g(gLock);
+-        gAmp = amp = clampi(amplitude, 0, 255);
++        gAmp = amp = clampi(static_cast<int>(amplitude * kGainBoost), 0, 255);
+         gInterval = ival = std::max(0, interval);
+         gFreq = fr = freq;
+         if (he[0] == 2 && he.size() >= 5) {
+@@ -734,7 +743,7 @@ binder_status_t onOplusTransact(AIBinder*, transaction_code_t code, const AParce
+             } else {
+                 std::lock_guard<std::mutex> g(gLock);
+                 gInterval = std::max(0, a);
+-                gAmp = clampi(b, 0, 255);
++                gAmp = clampi(static_cast<int>(b * kGainBoost), 0, 255);
+                 gFreq = c;
+             }
+             gTimer.at(nowMs(), cb);
+@@ -745,7 +754,7 @@ binder_status_t onOplusTransact(AIBinder*, transaction_code_t code, const AParce
+             cb = readCb(in);
+             {
+                 std::lock_guard<std::mutex> g(gLock);
+-                gAmp = clampi(a, 0, 255);
++                gAmp = clampi(static_cast<int>(a * kGainBoost), 0, 255);
+             }
+             gTimer.at(nowMs(), cb);
+             release(cb);

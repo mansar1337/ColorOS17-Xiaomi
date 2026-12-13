@@ -11,7 +11,9 @@ if [ ! -d "$SRC/tools/oplus_vibrator" ]; then
     rm -rf "$SRC"
     git clone -q "$UPSTREAM_URL" "$SRC"
 fi
-git -C "$SRC" checkout -q "$UPSTREAM_COMMIT"
+git -C "$SRC" checkout -q -f "$UPSTREAM_COMMIT"
+# Local patches on top of the pinned upstream bridge (gain boost).
+git -C "$SRC" apply "$PWD/patches/bridge-gain.patch"
 
 TC="${TC:-/run/media/xendr4x/data/mio/redmik70-os4/ndk-dl/android-ndk-r26b/toolchains/llvm/prebuilt/linux-x86_64/bin}"
 CXX="${TC}/clang++"
