@@ -133,17 +133,22 @@ int32_t inputWattage() {
 //   fastChgType: 0 = normal, 2 = VOOC, 3 = SuperVOOC
 //   chargeTech:  0 = normal, 1 = VOOC, 2 = SuperVOOC (4 would force
 //                the "normal" label in BatteryLevelView, avoid it)
-// Xiaomi FW signals fast charging via quick_charge_type/fastchg_mode;
-// the 120W Mi-turbo tier is distinguished by input wattage for now
-// (>= 100W), to be calibrated against quick_charge_type raw values.
+// Xiaomi FW signals fast charging via quick_charge_type/fastchg_mode
+// (calibrated on device: QC/HVDCP powerbank reads quick_charge_type=2
+// at ~13W input). Turbo tier (Mi 120W) is assumed quick_charge_type>=3,
+// with >= 100W input wattage as a secondary signal.
+bool isTurboTier() {
+    return readInt(qb("quick_charge_type"), 0) >= 3 || inputWattage() >= 100;
+}
+
 int32_t fastChgTypeValue() {
-    if (inputWattage() >= 100) return 3;
+    if (isTurboTier()) return 3;
     if (isFastCharging() || inputWattage() >= 33) return 2;
     return 0;
 }
 
 int32_t chargeTechValue() {
-    if (inputWattage() >= 100) return 2;
+    if (isTurboTier()) return 2;
     if (isFastCharging() || inputWattage() >= 33) return 1;
     return 0;
 }
@@ -248,8 +253,16 @@ binder_status_t onTransact(AIBinder* /*binder*/, transaction_code_t code, const 
             return replyInt(out, readInt(psyUsb("online"), 0));
         case 45:  // getPsyPcPortOnline (approx: usb online)
             return replyInt(out, readInt(psyUsb("online"), 0));
-        case 49:  // getPsyUsbStatus
-            return replyInt(out, readInt(psyUsb("online"), 0));
+        case 49:  // getPsyUsbStatus -> USB HW status bitmask, NOT \"online\".
+            // Framework stores it in mUsbStatus and rebroadcasts it as
+            // usb_hw_status_extra; com.oplus.battery receivers treat
+            // bit1 (1) as \"charge abnormal\" (disconnect-charger dialog,
+            // ChargeAlertService) and bit32 (0x20) as moisture. Healthy
+            // = 0. Returning usb/online (=1 when plugged) therefore
+            // falsely raised the disconnect alert on every plug.
+            // Xiaomi equivalent: qcom-battery/moisture_detection_status
+            // (non-zero = moisture detected) -> bit32.
+            return replyInt(out, readInt(qb("moisture_detection_status"), 0) ? 32 : 0);
         case 60:  // getUsbInputCurrentNow (uA -> mA)
             return replyInt(out, readInt(psyUsb("current_now"), 0) / 1000);
         case 42:  // getPsyInputCurrent
@@ -346,21 +359,93 @@ binder_status_t onTransact(AIBinder* /*binder*/, transaction_code_t code, const 
         case 113:  // queryWlsPencilInfo
             return replyString(out, "");
         case 128:  // getChgConfig (flag, String, int) -> String
-            // Flag 31 is the framework's new-interface probe
-            // (OplusBatteryService constructor): a parseable non-empty
-            // answer switches it off the old broadcast path, whose
-            // missing "notifycode" extra (-1 default) otherwise trips
-            // the liquid/long-charge alerts in com.oplus.battery.
+            // Flag 31 is the framework's interface-mode probe
+            // (OplusBatteryService constructor stores parseInt(result)
+            // in mChargerInfoUpdateSupported; getBroadcastDataFromHal
+            // dispatches: ==0 -> getDataFromHalByUpdate (JSON path),
+            // ==-1 -> old interface, anything else -> "unknown error"
+            // and no updates at all). Correct answer: "0".
             // Flag 0 -> charger technology, flag 1 -> charge wattage
             // (both parsed with Integer.parseInt by the framework).
             if (readArgInt(in, &iarg) && iarg == 31) {
-                return replyString(out, "1");
+                return replyString(out, "0");
             }
             if (iarg == 0) {
                 return replyString(out, std::to_string(chargeTechValue()));
             }
             if (iarg == 1) {
                 return replyString(out, std::to_string(inputWattage()));
+            }
+            if (iarg == 30) {
+                // "Update" JSON consumed by
+                // OplusBatteryService.getDataFromHalByUpdate ->
+                // handleUpdataInfo(key, value) switch. Keys/fields
+                // mapped to Xiaomi sysfs; values are numbers (parsed
+                // with Integer.parseInt(value.toString())) except
+                // enableTx which is a String.
+                int32_t watt = inputWattage();
+                int32_t fct = fastChgTypeValue();
+                int32_t tech = chargeTechValue();
+                int32_t fast = isFastCharging() ? 1 : 0;
+                int32_t usbOnline = readInt(psyUsb("online"), 0);
+                int32_t battStatus = 1;  // BATTERY_STATUS_UNKNOWN
+                {
+                    std::string st = readStrAny({psy("status")}, "Unknown");
+                    if (st == "Charging") battStatus = 2;
+                    else if (st == "Discharging") battStatus = 3;
+                    else if (st == "Not charging") battStatus = 4;
+                    else if (st == "Full") battStatus = 5;
+                }
+                std::string realType = readFile(qb("real_type"));
+                int32_t ppsCharging =
+                    (realType.find("PPS") != std::string::npos || watt >= 33) && fast ? 1 : 0;
+                char buf[1024];
+                snprintf(buf, sizeof(buf),
+                         "{\"Update\":{"
+                         "\"batteryFcc\":%d,\"batteryRm\":%d,\"chargeTimeRemaining\":%d,"
+                         "\"fastCharge\":%d,\"notifyCode\":%d,\"shortCHwStatus\":1,"
+                         "\"shortIcOtpStatus\":1,\"usbStatus\":%d,\"otgOnline\":0,"
+                         "\"uiPower\":%d,\"uiIconType\":%d,\"ppsCharging\":%d,"
+                         "\"ppsChargePower\":%d,\"cpaPower\":%d,\"isSupportSpeedCharge\":%d,"
+                         "\"bypassChgStatus\":0,\"bmsStatus\":0,\"powerbankStatus\":0,"
+                         "\"wlsAdapterPower\":0,\"wlsPowerbankStatus\":0,\"enableTx\":\"false\","
+                         "\"level\":%d,\"temperature\":%d,\"chargervoltage\":%d,"
+                         "\"batterycurrent\":%d,\"chargertechnology\":%d,"
+                         "\"chargefastcharger\":%d,\"chargeplugged\":%d,\"status\":%d,"
+                         "\"fast_chg_type\":%d,\"pps_chg_mode\":%d,\"chargewattage\":%d,"
+                         "\"cpa_charge_wattage\":%d,\"wireless_fast_chg_type\":0,"
+                         "\"wireless_reverse_chg_type\":0,\"bms_heating_status\":0,"
+                         "\"is_support_speed_charge\":%d}}",
+                         readInt(psy("charge_full"), 0) / 1000,
+                         readInt(psy("charge_now"), 0) / 1000,
+                         readInt(psy("time_to_full_now"), -1),
+                         fast,
+                         readInt(psy("notify_code"), 0),
+                         // usbStatus = mUsbStatus HW bitmask (see tx49):
+                         // moisture_detection_status -> bit32, else 0.
+                         // NOT usb online: 1 would trip the abnormal
+                         // disconnect-charger alert in com.oplus.battery.
+                         readInt(qb("moisture_detection_status"), 0) ? 32 : 0,
+                         watt,
+                         fct,
+                         ppsCharging,
+                         watt,
+                         watt,
+                         fast,
+                         readInt(psy("capacity"), -1),
+                         readInt(psy("temp"), 0),
+                         readInt(psy("voltage_now"), 0) / 1000,
+                         readInt(psy("current_now"), 0) / 1000,
+                         tech,
+                         fast,
+                         usbOnline ? 2 : 0,
+                         battStatus,
+                         fct,
+                         ppsCharging,
+                         watt,
+                         watt,
+                         fast);
+                return replyString(out, buf);
             }
             // Other flags are also Integer.parseInt()'d by callers
             // (e.g. Settings' isWiredChargVisible, uncaught) — a
