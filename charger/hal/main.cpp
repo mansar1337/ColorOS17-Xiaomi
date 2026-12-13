@@ -20,7 +20,9 @@
 #include <android/binder_parcel.h>
 #include <android/log.h>
 
+#include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -128,30 +130,68 @@ int32_t inputWattage() {
     return static_cast<int32_t>(v * i / 1000000000000LL);
 }
 
-// OPlus charge-tech / fast-chg-type enums as consumed by
-// OplusBatteryService + com.oplus.battery UI (BatteryLevelView):
-//   fastChgType: 0 = normal, 2 = VOOC, 3 = SuperVOOC
-//   chargeTech:  0 = normal, 1 = VOOC, 2 = SuperVOOC (4 would force
-//                the "normal" label in BatteryLevelView, avoid it)
-// Xiaomi FW signals fast charging via quick_charge_type/fastchg_mode
-// (calibrated on device: QC/HVDCP powerbank reads quick_charge_type=2
-// at ~13W input). Turbo tier (Mi 120W) is assumed quick_charge_type>=3,
-// with >= 100W input wattage as a secondary signal.
-bool isTurboTier() {
-    return readInt(qb("quick_charge_type"), 0) >= 3 || inputWattage() >= 100;
+// OPlus charge-tech tiers as consumed by OplusBatteryService +
+// SystemUI lockscreen tips (OplusAddBatteryStatus,
+// ChargeUtils.getChargingTipByTechnology):
+//   chargerTechnology broadcast extra:
+//     0 = normal, 1 = fast charge, 2 = VOOC, 3 = SuperVOOC
+//   (isSuperVoocCharge() is literally chargerTechnology == 3;
+//    4 would fall through to the "normal" tip — avoid.)
+// Framework sources for that field: JSON key "uiIconType" on the
+// new interface (handleUpdataInfo case 12), getChgConfig flag 0 on
+// the old one. fast_chg_type uses the same tiering on stock. One
+// tier function feeds tx40/tx41, flag 0 and every JSON key so the
+// answers can never disagree.
+//
+// Xiaomi signals: "fast" = quick_charge_type/fastchg_mode != 0 (or
+// PD/QC real_type). Calibration QC/HVDCP powerbank: qct=2,
+// power_max=33, fg1_fastcharge=0, ~13W draw — must stay VOOC (2).
+// Mi Turbo (120W brick) is SuperVOOC when any of these holds:
+//   - qcom-battery/power_max >= 100 (negotiated adapter rating, W;
+//     reads exactly 33 on the calibration bank)
+//   - instantaneous USB input >= 80W
+//   - quick_charge_type >= 3
+//   - fg1_fastcharge != 0 (FG turbo flag; 0 during plain QC)
+// The tier is latched for 180s while plugged: like stock,
+// SuperVOOC is a property of the negotiated adapter, not of the
+// wattage after the charge curve tapers.
+bool turboSignalNow() {
+    if (readInt(qb("power_max"), 0) >= 100) return true;
+    if (inputWattage() >= 80) return true;
+    if (readInt(qb("quick_charge_type"), 0) >= 3) return true;
+    if (readInt(qb("fg1_fastcharge"), 0) != 0) return true;
+    return false;
 }
 
-int32_t fastChgTypeValue() {
+bool isTurboTier() {
+    static std::atomic<int64_t> lastSeenSec{0};
+    if (readInt(psyUsb("online"), 0) == 0) {
+        lastSeenSec.store(0);
+        return false;
+    }
+    int64_t now = std::chrono::duration_cast<std::chrono::seconds>(
+                      std::chrono::steady_clock::now().time_since_epoch())
+                      .count();
+    if (turboSignalNow()) {
+        lastSeenSec.store(now);
+        return true;
+    }
+    int64_t last = lastSeenSec.load();
+    return last != 0 && now - last < 180;
+}
+
+// Single tier for every tech-shaped answer: 0 normal, 2 VOOC,
+// 3 SuperVOOC. (Tier 1/fast-charge intentionally unused: any
+// Xiaomi fast protocol already lands on the VOOC tip, verified
+// on device with the QC bank.)
+int32_t chargeTierValue() {
     if (isTurboTier()) return 3;
     if (isFastCharging() || inputWattage() >= 33) return 2;
     return 0;
 }
 
-int32_t chargeTechValue() {
-    if (isTurboTier()) return 2;
-    if (isFastCharging() || inputWattage() >= 33) return 1;
-    return 0;
-}
+int32_t fastChgTypeValue() { return chargeTierValue(); }
+int32_t chargeTechValue() { return chargeTierValue(); }
 
 // ---------------------------------------------------------------- parcel helpers
 
@@ -284,10 +324,12 @@ binder_status_t onTransact(AIBinder* /*binder*/, transaction_code_t code, const 
             return replyInt(out, readInt(qb("authentic"), 0));
         case 24:  // getFastCharge
             return replyInt(out, isFastCharging() ? 1 : 0);
-        case 40:  // getPsyChargeTech: 0 normal, 1 VOOC-tier, 2 SuperVOOC-tier
-            LOGI("getPsyChargeTech: qct=%d fcm=%d watt=%d real_type='%s'",
+        case 40:  // getPsyChargeTech: 0 normal, 2 VOOC, 3 SuperVOOC
+            LOGI("getPsyChargeTech: qct=%d fcm=%d watt=%d pwr_max=%d fg_fast=%d tier=%d real_type='%s'",
                  readInt(qb("quick_charge_type"), 0), readInt(qb("fastchg_mode"), 0),
-                 inputWattage(), readFile(qb("real_type")).c_str());
+                 inputWattage(), readInt(qb("power_max"), 0),
+                 readInt(qb("fg1_fastcharge"), 0), chargeTierValue(),
+                 readFile(qb("real_type")).c_str());
             return replyInt(out, chargeTechValue());
         case 41:  // getPsyFastChgType: 0 normal, 2 VOOC, 3 SuperVOOC
             return replyInt(out, fastChgTypeValue());
