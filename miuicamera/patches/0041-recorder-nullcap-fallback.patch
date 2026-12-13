@@ -1,0 +1,137 @@
+--- a/smali_classes2/com/android/camera/module/video/x.smali
++++ b/smali_classes2/com/android/camera/module/video/x.smali
+@@ -2098,9 +2098,40 @@
+ 
+     invoke-static {v13, v0, v1}, Lcom/android/camera/log/Log;->d(Ljava/lang/String;Ljava/lang/String;[Ljava/lang/Object;)V
+ 
+-    const/4 v0, 0x0
++    iget-object v10, v6, Lcom/android/camera/module/video/C;->j:Landroid/media/CamcorderProfile;
++
++    iget v11, v10, Landroid/media/CamcorderProfile;->videoFrameRate:I
++
++    iput v11, v8, Lxb/p;->j:I
++
++    iget v11, v10, Landroid/media/CamcorderProfile;->videoBitRate:I
++
++    iput v11, v8, Lxb/p;->h:I
++
++    iget-boolean v11, v8, Lxb/p;->a:Z
++
++    if-nez v11, :cond_98
++
++    goto :cond_99
++
++    :cond_98
++    iget v11, v10, Landroid/media/CamcorderProfile;->audioCodec:I
+ 
+-    return-object v0
++    iput v11, v8, Lxb/p;->c:I
++
++    iget v11, v10, Landroid/media/CamcorderProfile;->audioBitRate:I
++
++    iput v11, v8, Lxb/p;->d:I
++
++    iget v11, v10, Landroid/media/CamcorderProfile;->audioSampleRate:I
++
++    iput v11, v8, Lxb/p;->e:I
++
++    iget v11, v10, Landroid/media/CamcorderProfile;->audioChannels:I
++
++    iput v11, v8, Lxb/p;->b:I
++
++    goto :cond_99
+ 
+     :cond_4
+     iget v12, v10, LZ5/d;->e:I
+@@ -3693,6 +3724,7 @@
+     :goto_1c
+     iput-boolean v2, v8, Lxb/p;->A:Z
+ 
++    :cond_99
+     return-object v8
+ .end method
+ 
+@@ -3797,9 +3829,44 @@
+ 
+     invoke-static {v11, v0, v1}, Lcom/android/camera/log/Log;->d(Ljava/lang/String;Ljava/lang/String;[Ljava/lang/Object;)V
+ 
+-    const/4 v0, 0x0
++    iget-object v8, v6, Lcom/android/camera/module/video/C;->j:Landroid/media/CamcorderProfile;
++
++    iget v9, v8, Landroid/media/CamcorderProfile;->videoFrameRate:I
++
++    iput v9, v5, Lxb/p;->j:I
++
++    iget v9, v8, Landroid/media/CamcorderProfile;->videoBitRate:I
++
++    iput v9, v5, Lxb/p;->h:I
++
++    iget-boolean v9, v5, Lxb/p;->a:Z
++
++    if-nez v9, :cond_98
++
++    goto :cond_99
++
++    :cond_98
++    const/4 v9, 0x1
++
++    iput v9, v5, Lxb/p;->f:I
++
++    iget v9, v8, Landroid/media/CamcorderProfile;->audioCodec:I
++
++    iput v9, v5, Lxb/p;->c:I
++
++    iget v9, v8, Landroid/media/CamcorderProfile;->audioBitRate:I
++
++    iput v9, v5, Lxb/p;->d:I
++
++    iget v9, v8, Landroid/media/CamcorderProfile;->audioSampleRate:I
++
++    iput v9, v5, Lxb/p;->e:I
++
++    iget v9, v8, Landroid/media/CamcorderProfile;->audioChannels:I
++
++    iput v9, v5, Lxb/p;->b:I
+ 
+-    return-object v0
++    goto :cond_99
+ 
+     :cond_0
+     iget v10, v8, LZ5/d;->e:I
+@@ -4453,6 +4520,7 @@
+     :goto_8
+     iput-boolean v1, v5, Lxb/p;->A:Z
+ 
++    :cond_99
+     return-object v5
+ .end method
+ 
+--- a/smali_classes2/F3/b.smali
++++ b/smali_classes2/F3/b.smali
+@@ -48,6 +48,8 @@
+ 
+ .field public g:I
+ 
++.field public volatile h:LZ5/d;
++
+ 
+ # direct methods
+ .method public constructor <init>()V
+@@ -405,7 +407,7 @@
+ 
+     monitor-exit p0
+ 
+-    const/4 p0, 0x0
++    iget-object p0, p0, LF3/b;->h:LZ5/d;
+ 
+     return-object p0
+ 
+@@ -421,6 +423,8 @@
+     invoke-virtual {p0, v0}, LF3/b;->R(I)LZ5/d;
+ 
+     move-result-object v0
++
++    iput-object v0, p0, LF3/b;->h:LZ5/d;
+     :try_end_1
+     .catchall {:try_start_1 .. :try_end_1} :catchall_0
+ 

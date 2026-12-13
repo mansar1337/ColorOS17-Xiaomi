@@ -1,0 +1,140 @@
+--- a/smali/b0/j0.smali
++++ b/smali/b0/j0.smali
+@@ -228,6 +228,8 @@
+ 
+     const/4 v0, 0x1
+ 
++    return v0
++
+     if-eqz p2, :cond_3
+ 
+     invoke-interface {p2}, Ljava/util/List;->isEmpty()Z
+@@ -708,6 +710,8 @@
+ 
+     move-result p0
+ 
++    const/4 p0, 0x1
++
+     if-nez p0, :cond_2
+ 
+     goto :goto_1
+@@ -847,6 +851,10 @@
+ .method public static y(IILZ5/d;)Z
+     .locals 3
+ 
++    const/4 v0, 0x1
++
++    return v0
++
+     invoke-static {p2}, LZ5/e;->Z(LZ5/d;)Ljava/util/ArrayList;
+ 
+     move-result-object p2
+@@ -2661,6 +2669,10 @@
+ .method public final checkValueValid(ILjava/lang/String;)Z
+     .locals 1
+ 
++    const/4 v0, 0x1
++
++    return v0
++
+     iget-object p1, p0, Lcom/android/camera/data/data/c;->mItems:Ljava/util/List;
+ 
+     const/4 v0, 0x1
+@@ -3071,6 +3083,8 @@
+ 
+     move-result v0
+ 
++    const/4 v0, 0x1
++
+     if-nez v0, :cond_0
+ 
+     goto :goto_0
+@@ -3112,6 +3126,8 @@
+ 
+     move-result v0
+ 
++    const/4 v0, 0x1
++
+     if-nez v0, :cond_2
+ 
+     goto :goto_2
+@@ -3354,6 +3370,8 @@
+ 
+     move-result p0
+ 
++    const/4 p0, 0x1
++
+     const/16 v0, 0x18
+ 
+     if-nez p0, :cond_10
+@@ -3373,6 +3391,8 @@
+ 
+     move-result p0
+ 
++    const/4 p0, 0x1
++
+     if-nez p0, :cond_11
+ 
+     goto/16 :goto_8
+@@ -3431,6 +3451,8 @@
+ 
+     move-result v4
+ 
++    const/4 v4, 0x1
++
+     if-nez v4, :cond_14
+ 
+     if-nez v3, :cond_14
+@@ -3564,6 +3586,8 @@
+ 
+     move-result v1
+ 
++    const/4 v1, 0x1
++
+     if-eqz v1, :cond_1d
+ 
+     new-instance v1, Landroid/util/Size;
+@@ -3584,6 +3608,8 @@
+ 
+     move-result p0
+ 
++    const/4 p0, 0x1
++
+     if-eqz p0, :cond_1d
+ 
+     const p0, 0xbb900
+@@ -4023,6 +4049,8 @@
+ .method public final r(ILjava/lang/String;Z)Ljava/lang/String;
+     .locals 6
+ 
++    return-object p2
++
+     invoke-static {p2}, Lb0/d1;->e(Ljava/lang/String;)I
+ 
+     move-result v0
+--- a/smali/b0/d1$a.smali
++++ b/smali/b0/d1$a.smali
+@@ -162,6 +162,10 @@
+ .method public final b(I)Z
+     .locals 4
+ 
++    const/4 v0, 0x1
++
++    return v0
++
+     invoke-static {p1}, Lb0/d1;->d(I)I
+ 
+     move-result v0
+--- a/smali_classes2/com/android/camera/module/video/C.smali
++++ b/smali_classes2/com/android/camera/module/video/C.smali
+@@ -1704,6 +1704,10 @@
+     iput v6, v0, Lcom/android/camera/module/video/C;->A:I
+ 
+     :goto_13
++    iget v6, v0, Lcom/android/camera/module/video/C;->A:I
++
++    iput v6, v0, Lcom/android/camera/module/video/C;->f:I
++
+     iget-object v6, v0, Lcom/android/camera/module/video/C;->h:Ljava/lang/String;
+ 
+     sget-object v7, Lcom/android/camera/module/video/z;->a:Ljava/util/ArrayList;

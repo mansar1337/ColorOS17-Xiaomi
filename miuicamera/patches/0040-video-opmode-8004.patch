@@ -1,0 +1,11 @@
+--- a/smali/c1/a.smali
++++ b/smali/c1/a.smali
+@@ -364,7 +364,7 @@
+     goto :goto_2
+ 
+     :cond_d
+-    const v3, 0x800d
++    const v3, 0x8004
+ 
+     goto :goto_2
+ 

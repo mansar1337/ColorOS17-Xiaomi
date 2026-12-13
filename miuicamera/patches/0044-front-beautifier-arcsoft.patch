@@ -1,0 +1,11 @@
+--- a/odm/etc/camera/camxoverridesettings.txt
++++ b/odm/etc/camera/camxoverridesettings.txt
+@@ -200,7 +200,7 @@
+ isBeautyRemoveNevusSupported=1
+ isBeautyMakeupGenderSupported=1
+ # beautyalgo manufactor: 0:arcsoft;1:truesight;2:other
+-isBeautyManufactorAlgo=1
++isBeautyManufactorAlgo=0
+ 
+ #Video skinbeautifier/Bokeh/Filter
+ isVideoBeautifierSupported=TRUE
