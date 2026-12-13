@@ -123,11 +123,19 @@ bool isFastCharging() {
 }
 
 // Input wattage estimate from USB psy: uV * uA / 1e12 = W.
+// In Mi Turbo PPS mode usb/current_now reads ~0 (verified on the
+// 120W brick: 72mA then 0 while charging hard), so fall back to
+// the battery side: psy battery current_now is negative while
+// charging on Xiaomi; |V*I| is the power actually entering the
+// pack (ramps over ~10s of seconds after the PPS flip).
 int32_t inputWattage() {
     int64_t v = readInt(psyUsb("voltage_now"), 0);
     int64_t i = readInt(psyUsb("current_now"), 0);
-    if (v <= 0 || i <= 0) return 0;
-    return static_cast<int32_t>(v * i / 1000000000000LL);
+    if (v > 0 && i > 0) return static_cast<int32_t>(v * i / 1000000000000LL);
+    int64_t bv = readInt(psy("voltage_now"), 0);
+    int64_t bi = readInt(psy("current_now"), 0);  // <0 = charging
+    if (bv > 0 && bi < 0) return static_cast<int32_t>(bv * -bi / 1000000000000LL);
+    return 0;
 }
 
 // OPlus charge-tech tiers as consumed by OplusBatteryService +
@@ -192,6 +200,18 @@ int32_t chargeTierValue() {
 
 int32_t fastChgTypeValue() { return chargeTierValue(); }
 int32_t chargeTechValue() { return chargeTierValue(); }
+
+// Wattage reported to the UI (JSON uiPower/cpaPower, flag 1, PPS
+// power). Stock reports the adapter tier, so in turbo we report
+// the negotiated rating (power_max = 120 on the Mi brick) rather
+// than the instantaneous draw, which reads 0 on USB side in PPS
+// mode and only ramps up battery-side. Outside turbo: measured.
+int32_t displayWattage() {
+    int32_t meas = inputWattage();
+    if (!isTurboTier()) return meas;
+    int32_t rated = readInt(qb("power_max"), 0);
+    return meas > rated ? meas : rated;
+}
 
 // ---------------------------------------------------------------- parcel helpers
 
@@ -337,8 +357,8 @@ binder_status_t onTransact(AIBinder* /*binder*/, transaction_code_t code, const 
             return replyInt(out, 0);
         case 6:  // getBattPPSChgIng
             return replyInt(out, 0);
-        case 7:  // getBattPPSChgPower (W)
-            return replyInt(out, inputWattage());
+        case 7:  // getBattPPSChgPower (W; adapter rating in turbo, see displayWattage)
+            return replyInt(out, displayWattage());
         case 20:  // getChargerIdVolt (mV)
             return replyInt(out, readIntAny({qb("chargerid_volt"), psyUsb("voltage_now")}, 0) /
                                      (readInt(qb("chargerid_volt"), 0) ? 1 : 1000));
@@ -416,7 +436,7 @@ binder_status_t onTransact(AIBinder* /*binder*/, transaction_code_t code, const 
                 return replyString(out, std::to_string(chargeTechValue()));
             }
             if (iarg == 1) {
-                return replyString(out, std::to_string(inputWattage()));
+                return replyString(out, std::to_string(displayWattage()));
             }
             if (iarg == 30) {
                 // "Update" JSON consumed by
@@ -425,7 +445,8 @@ binder_status_t onTransact(AIBinder* /*binder*/, transaction_code_t code, const 
                 // mapped to Xiaomi sysfs; values are numbers (parsed
                 // with Integer.parseInt(value.toString())) except
                 // enableTx which is a String.
-                int32_t watt = inputWattage();
+                int32_t wattMeas = inputWattage();
+                int32_t watt = displayWattage();
                 int32_t fct = fastChgTypeValue();
                 int32_t tech = chargeTechValue();
                 int32_t fast = isFastCharging() ? 1 : 0;
@@ -440,7 +461,7 @@ binder_status_t onTransact(AIBinder* /*binder*/, transaction_code_t code, const 
                 }
                 std::string realType = readFile(qb("real_type"));
                 int32_t ppsCharging =
-                    (realType.find("PPS") != std::string::npos || watt >= 33) && fast ? 1 : 0;
+                    (realType.find("PPS") != std::string::npos || wattMeas >= 33) && fast ? 1 : 0;
                 char buf[1024];
                 snprintf(buf, sizeof(buf),
                          "{\"Update\":{"
