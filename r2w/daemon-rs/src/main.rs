@@ -89,7 +89,11 @@ macro_rules! loge { ($($a:tt)*) => { log_line(6, &format!($($a)*)) } }
 macro_rules! logw { ($($a:tt)*) => { log_line(5, &format!($($a)*)) } }
 
 // ---------------------------------------------------------------------------
-// NDK sensor + looper API (libandroid)
+// NDK sensor API via libsensorndkbridge (vendor). Deliberately no
+// libandroid: integrated launches run from /vendor/bin/hw, whose
+// linker namespace cannot resolve libandroid.so (daemon died at
+// exec). The bridge library exports its own ALooper
+// implementation, so the looper stays — only the library changes.
 // ---------------------------------------------------------------------------
 
 #[allow(non_camel_case_types)]
