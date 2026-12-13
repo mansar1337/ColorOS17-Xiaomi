@@ -66,13 +66,12 @@ $CXX --target=aarch64-linux-android34 -std=c++17 -O2 -fPIC -shared \
     -l:android.hardware.sensors@2.0-ScopedWakelock.so \
     -o "$OUT/sensors.r2wbridge.so"
 
-# Daemon: plain NDK program (own static libc++, talks to
-# sensorservice via libandroid).
-$CXX --target=aarch64-linux-android34 -std=c++17 -O2 -fPIE -pie \
-    -static-libstdc++ -Wall -Wno-unused-parameter \
-    -I"$PWD/common" \
-    "$PWD/daemon/r2w_bridged.cpp" -landroid \
-    -o "$OUT/r2w-bridged"
+# Daemon: Rust feeder (NDK sensor API via libandroid).
+export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-/opt/android-ndk}"
+export CARGO_TARGET_DIR="$PWD/target"
+cargo build --manifest-path "$PWD/daemon-rs/Cargo.toml" \
+    --target aarch64-linux-android --release
+cp "$CARGO_TARGET_DIR/aarch64-linux-android/release/r2w-bridged" "$OUT/r2w-bridged"
 
 echo "built $OUT/sensors.r2wbridge.so and $OUT/r2w-bridged"
 echo "concept/base: https://github.com/nischay12089/oplus-sensor-bridge"

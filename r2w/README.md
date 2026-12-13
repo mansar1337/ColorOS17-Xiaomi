@@ -29,11 +29,12 @@ ColorOS `ScreenOffGestureService` ждёт от tilt-сенсора
 
 ## Что в этой ветке
 
-- `hal/r2w_subhal.cpp` + `daemon/r2w_bridged.cpp` +
+- `hal/r2w_subhal.cpp` + `daemon-rs/` (Rust) +
   `common/r2w_proto.h` — наш HAL: sub-HAL `sensors.r2wbridge.so`
-  (Multi-HAL 2.1, `pick_up_motion` тип 22 + `amd_oplus` 33171026)
-  и фидер-демон `r2w-bridged` (NDK sensor API, pickup/motion/
-  stationary → перевод в OnePlus-конвенцию, abstract socket);
+  (Multi-HAL 2.1, `pick_up_motion` тип 22 + `amd_oplus` 33171026,
+  C++) и фидер-демон `r2w-bridged` на Rust (NDK sensor API,
+  pickup/motion/stationary → перевод в OnePlus-конвенцию,
+  abstract socket);
 - `module/` — готовый KernelSU-макет модуля (как ставился на
   устройство): демон + sub-HAL + `post-fs-data.sh` с явными
   bind/overlay (magic-mount в DSU-сборке KSU оверлеи не применяет);
