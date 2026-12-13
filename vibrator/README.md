@@ -43,6 +43,12 @@ Tree integration (already applied in `redmik70-os4` + cos17):
 - cos17 `my_product/etc/permissions/oplus.feature.android.xml`:
   luxun feature added.
 
+Local patch (`patches/bridge-gain.patch`, applied by the build
+script on top of the pinned upstream): all gains through the
+bridge are boosted x1.5 (prebaked side-channel gain, plain
+amplitude, HE amplitude). The Xiaomi HAL clamps the effective
+strength to 1.0, i.e. the motor ceiling.
+
 ## Build the module
 
 ```sh

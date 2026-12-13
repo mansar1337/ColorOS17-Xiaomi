@@ -1,6 +1,6 @@
 id=coloros17_xiaomi_oplus_vibrator
 name=ColorOS17 Xiaomi OPlus Vibrator Bridge
-version=1.0.2
-versionCode=3
+version=1.0.3
+versionCode=4
 author=ColorOS17-Xiaomi
 description=OnePlus O-Haptics bridge (IVibrator/default + IOplusVibrator) in front of the stock Xiaomi vibratorfeature HAL, plus the OnePlus waveform library in /odm/firmware. Reference: https://github.com/nischay12089/Oplus-vibrator-feature
