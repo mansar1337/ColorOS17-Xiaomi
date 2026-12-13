@@ -143,3 +143,12 @@ allow mediaserver vendor_default_prop file { read open map getattr };
 allow mediaserver vendor_display_prop file { read open map getattr };
 allow mediaserver vendor_system_prop file { read open map getattr };
 allow mediaserver default_android_service service_manager find;
+# HIDL fallback type is reached via hwservice_manager class (not hwservicemanager)
+allow platform_app default_android_hwservice hwservice_manager find;
+allow system_app default_android_hwservice hwservice_manager find;
+allow system_server default_android_hwservice hwservice_manager find;
+allow priv_app default_android_hwservice hwservice_manager find;
+allow vendor_mfp-daemon default_android_hwservice hwservice_manager add;
+allow vendor_mfp-daemon default_android_hwservice hwservice_manager find;
+allow ksu default_android_hwservice hwservice_manager add;
+allow ksu default_android_hwservice hwservice_manager find;
