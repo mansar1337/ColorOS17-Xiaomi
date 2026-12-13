@@ -1,6 +1,6 @@
 id=coloros17_xiaomi_aod
 name=ColorOS17 Xiaomi AOD HAL (displaypanel)
-version=1.0.2
-versionCode=3
+version=1.0.3
+versionCode=4
 author=ColorOS17-Xiaomi
 description=OPlus displaypanelfeature HAL adapted to the Xiaomi vendor (179/211, AOD doze brightness, aod_to_normal restore, boot-time AOD secure settings applied by the HAL itself), for ColorOS 17 DSU over stock vermeer vendor. Deploy alongside the fod module.

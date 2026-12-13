@@ -12,7 +12,12 @@
 //! `Setting_AodUserSetTime`, `Setting_AodUserEnergySavingSet`) are
 //! deliberately NOT touched — they belong to the Settings UI radio
 //! group, and writing them here used to re-select "All day" on
-//! every boot on top of the user's choice.
+//! every boot on top of the user's choice. The full-screen AOD
+//! keys (`full_screen_aod`, `Setting_Sub_AodFullScreen`) are
+//! likewise NOT touched in either direction: forcing
+//! `full_screen_aod=0` every boot overrode the user's Settings
+//! choice, and absent keys already default to 0 in the framework
+//! readers.
 //!
 //! Writes go through `/system/bin/settings`. That needs a
 //! root/shell caller identity: a native system-uid child has no
@@ -45,8 +50,8 @@ impl Op {
     }
 }
 
-/// Operations in the exact order the former boot-completed.sh
-/// applied them.
+/// Operations in the order the former boot-completed.sh applied
+/// them, minus the full-screen keys (no longer touched).
 const OPS: &[Op] = &[
     // Capability gates: force every boot.
     Op::Force("Setting_AodEnable", "1"),
@@ -65,11 +70,10 @@ const OPS: &[Op] = &[
     Op::Force("oplus_keyguard_workshop_aod_support", "1"),
     Op::Force("aod_media_support", "1"),
     Op::Force("sub_display_aod_on_to_doze_switch", "1"),
-    // User preferences: only when absent. Full-screen/panoramic
-    // AOD is off by default (panoramic_aod_enable absent-default
-    // 0); the user can enable it in Settings and it will stick.
-    Op::Absent("Setting_Sub_AodFullScreen", "0"),
-    Op::Force("full_screen_aod", "0"),
+    // User preferences: only when absent. Panoramic AOD is off
+    // by default (panoramic_aod_enable absent-default 0); the
+    // user can enable it in Settings and it will stick.
+    // Full-screen AOD keys are intentionally not listed here.
     Op::Absent("panoramic_aod_enable", "0"),
     Op::Absent("panoramic_aod_rate", "2000"),
     // AOD style: classic (type0) by default; keep later choices.
@@ -254,12 +258,19 @@ mod tests {
     }
 
     #[test]
-    fn ops_match_former_script() {
+    fn full_screen_keys_untouched() {
+        for op in OPS {
+            assert_ne!(op.key(), "full_screen_aod");
+            assert_ne!(op.key(), "Setting_Sub_AodFullScreen");
+        }
+    }
+
+    #[test]
+    fn ops_match_former_script_minus_full_screen() {
         let keys: Vec<&str> = OPS.iter().map(|op| op.key()).collect();
-        assert_eq!(keys.len(), 21);
+        assert_eq!(keys.len(), 19);
         assert_eq!(keys[0], "Setting_AodEnable");
-        assert_eq!(keys[16], "Setting_Sub_AodFullScreen");
-        assert_eq!(keys[17], "full_screen_aod");
-        assert_eq!(keys[20], "Setting_AodStyleInfo");
+        assert_eq!(keys[16], "panoramic_aod_enable");
+        assert_eq!(keys[18], "Setting_AodStyleInfo");
     }
 }

@@ -30,8 +30,9 @@ only the AOD topic; see `main` for the combined tree and `fod` /
   (`src/aod_settings.rs`, spawned from the service main): a
   thread waits for `sys.boot_completed`, then applies the OPlus
   AOD secure settings via `/system/bin/settings` — capability
-  gates forced every boot, preferences only when absent,
-  full-screen AOD off by default, display-mode keys untouched.
+  gates forced every boot, preferences only when absent, and
+  the full-screen keys plus display-mode keys (all-day /
+  scheduled / power-saving) not touched at all.
   (Replaces the former `ksu-module/boot-completed.sh`.)
 
 Verified on device (Redmi K70 / vermeer, ColorOS 17 DSU): AOD lit
