@@ -50,10 +50,23 @@ DSU image build): our `/odm/bin/hw` binaries relabeled
 entries), and `system_file` contexts for
 `/system/my_product/app/Gboard(/.*)?` and
 `/system/my_product/del-app/Via(/.*)?` in cos17
-`config/system_file_contexts`. The sepolicy *rules* themselves
-still ship via this module's `sepolicy.rule` at runtime; porting
-them into `vendor_sepolicy.cil` (with `_33_0` platform suffixes)
-is future cleanup if the module is ever dropped.
+`config/system_file_contexts`.
+
+Variant A (no module, in-tree) is also applied there:
+`vendor/etc/selinux/vendor_sepolicy.cil` carries a
+"ColorOS17-Xiaomi port (enforcing)" section with the same rules
+translated to CIL (`_33_0` platform suffixes; `ksu`-domain rules
+and the rild/oppo-prop/allocator rules whose types don't resolve
+from vendor policy alone stay runtime-only in `sepolicy.rule`),
+and `odm/etc/init/zz-selinux.rc` flips `setenforce 1` at
+late_start. Kernel-cmdline enforcing was tried (patched
+`vendor_boot` cmdline `androidboot.selinux=enforcing`, flashed,
+boot hung on the logo, restored from backup): early-service
+policy mismatches deadlock the boot long before late_start, so
+the flip stays late. Keep this module installed on the first
+boot of a rebuilt image until the in-tree rules are verified
+there; afterwards the module (and the other topic modules whose
+binaries are now in the tree) can be dropped.
 
 Verified on device (Redmi K70 / vermeer, ColorOS 17 DSU): clean
 boot into Enforcing with all HALs alive (FOD, DT2W, lift wake,
