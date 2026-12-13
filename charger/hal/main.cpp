@@ -113,8 +113,39 @@ std::string qb(const char* node) { return std::string(kQcomBatt) + node; }
 bool isFastCharging() {
     if (readInt(qb("quick_charge_type"), 0) != 0) return true;
     if (readInt(qb("fastchg_mode"), 0) != 0) return true;
-    std::string t = readFile(psyUsb("usb_type"));
+    // NOTE: usb_type sysfs lists ALL supported types ("Unknown [SDP]
+    // DCP CDP ... PD_PPS ..."), so substring checks there are useless.
+    // The *current* port type is qcom-battery/real_type ("SDP" now).
+    std::string t = readFile(qb("real_type"));
     return t.find("PD") != std::string::npos || t.find("QC") != std::string::npos;
+}
+
+// Input wattage estimate from USB psy: uV * uA / 1e12 = W.
+int32_t inputWattage() {
+    int64_t v = readInt(psyUsb("voltage_now"), 0);
+    int64_t i = readInt(psyUsb("current_now"), 0);
+    if (v <= 0 || i <= 0) return 0;
+    return static_cast<int32_t>(v * i / 1000000000000LL);
+}
+
+// OPlus charge-tech / fast-chg-type enums as consumed by
+// OplusBatteryService + com.oplus.battery UI (BatteryLevelView):
+//   fastChgType: 0 = normal, 2 = VOOC, 3 = SuperVOOC
+//   chargeTech:  0 = normal, 1 = VOOC, 2 = SuperVOOC (4 would force
+//                the "normal" label in BatteryLevelView, avoid it)
+// Xiaomi FW signals fast charging via quick_charge_type/fastchg_mode;
+// the 120W Mi-turbo tier is distinguished by input wattage for now
+// (>= 100W), to be calibrated against quick_charge_type raw values.
+int32_t fastChgTypeValue() {
+    if (inputWattage() >= 100) return 3;
+    if (isFastCharging() || inputWattage() >= 33) return 2;
+    return 0;
+}
+
+int32_t chargeTechValue() {
+    if (inputWattage() >= 100) return 2;
+    if (isFastCharging() || inputWattage() >= 33) return 1;
+    return 0;
 }
 
 // ---------------------------------------------------------------- parcel helpers
@@ -240,19 +271,19 @@ binder_status_t onTransact(AIBinder* /*binder*/, transaction_code_t code, const 
             return replyInt(out, readInt(qb("authentic"), 0));
         case 24:  // getFastCharge
             return replyInt(out, isFastCharging() ? 1 : 0);
-        case 40:  // getPsyChargeTech (enum mapping TBD; log raw nodes for calibration)
-            LOGI("getPsyChargeTech: quick_charge_type=%d real_type='%s' usb_type='%s'",
-                 readInt(qb("quick_charge_type"), 0), readFile(qb("real_type")).c_str(),
-                 readFile(psyUsb("usb_type")).c_str());
-            return replyInt(out, 0);
-        case 41:  // getPsyFastChgType
-            return replyInt(out, 0);
+        case 40:  // getPsyChargeTech: 0 normal, 1 VOOC-tier, 2 SuperVOOC-tier
+            LOGI("getPsyChargeTech: qct=%d fcm=%d watt=%d real_type='%s'",
+                 readInt(qb("quick_charge_type"), 0), readInt(qb("fastchg_mode"), 0),
+                 inputWattage(), readFile(qb("real_type")).c_str());
+            return replyInt(out, chargeTechValue());
+        case 41:  // getPsyFastChgType: 0 normal, 2 VOOC, 3 SuperVOOC
+            return replyInt(out, fastChgTypeValue());
         case 11:  // getBattVoocChgIng — no VOOC on Xiaomi FW
             return replyInt(out, 0);
         case 6:  // getBattPPSChgIng
             return replyInt(out, 0);
-        case 7:  // getBattPPSChgPower (mW)
-            return replyInt(out, readInt(psyUsb("voltage_now"), 0) * readInt(psyUsb("current_now"), 0) / 1000000);
+        case 7:  // getBattPPSChgPower (W)
+            return replyInt(out, inputWattage());
         case 20:  // getChargerIdVolt (mV)
             return replyInt(out, readIntAny({qb("chargerid_volt"), psyUsb("voltage_now")}, 0) /
                                      (readInt(qb("chargerid_volt"), 0) ? 1 : 1000));
@@ -275,12 +306,12 @@ binder_status_t onTransact(AIBinder* /*binder*/, transaction_code_t code, const 
             return replyString(out, std::to_string(readInt(psy("capacity"), -1)));
         case 32:  // getPsyBatteryNotify
             return replyInt(out, readInt(psy("notify_code"), 0));
-        case 36:  // getPsyBatteryShortFeature
-            return replyInt(out, 0);
-        case 37:  // getPsyBatteryShortStatus
-            return replyInt(out, readInt(psy("short_c_hw_status"), 0));
-        case 9:   // getBattShortIcOtpStatus
-            return replyInt(out, readInt(psy("short_ic_otp_status"), 0));
+        case 36:  // getPsyBatteryShortFeature (1 = present/normal)
+            return replyInt(out, 1);
+        case 37:  // getPsyBatteryShortStatus (1 = normal, framework default)
+            return replyInt(out, readIntAny({psy("short_c_hw_status"), qb("short_c_hw_status")}, 1));
+        case 9:   // getBattShortIcOtpStatus (1 = normal; framework defaults Hw/Ic status to 1)
+            return replyInt(out, readIntAny({psy("short_ic_otp_status"), qb("short_ic_otp_status")}, 1));
         case 25:  // getParallelChgMosTestResult
             return replyInt(out, readInt(qb("bq2597x_chip_ok"), 0));
         case 30:  // getPsyBatteryHmac (secure-IC HMAC: unavailable on Xiaomi FW)
@@ -314,8 +345,27 @@ binder_status_t onTransact(AIBinder* /*binder*/, transaction_code_t code, const 
         case 133:  // getDeepSleepClustersSleepWake
         case 113:  // queryWlsPencilInfo
             return replyString(out, "");
-        case 128:  // getChgConfig (JSON string in OPlus impl; empty v1)
-            return replyString(out, "");
+        case 128:  // getChgConfig (flag, String, int) -> String
+            // Flag 31 is the framework's new-interface probe
+            // (OplusBatteryService constructor): a parseable non-empty
+            // answer switches it off the old broadcast path, whose
+            // missing "notifycode" extra (-1 default) otherwise trips
+            // the liquid/long-charge alerts in com.oplus.battery.
+            // Flag 0 -> charger technology, flag 1 -> charge wattage
+            // (both parsed with Integer.parseInt by the framework).
+            if (readArgInt(in, &iarg) && iarg == 31) {
+                return replyString(out, "1");
+            }
+            if (iarg == 0) {
+                return replyString(out, std::to_string(chargeTechValue()));
+            }
+            if (iarg == 1) {
+                return replyString(out, std::to_string(inputWattage()));
+            }
+            // Other flags are also Integer.parseInt()'d by callers
+            // (e.g. Settings' isWiredChargVisible, uncaught) — a
+            // numeric string is the only safe generic answer.
+            return replyString(out, "0");
         case 134:  // getPowerbankInfo
             return replyString(out, "");
         case 130:  // getUsbCurrentEyeDiagram
@@ -329,8 +379,9 @@ binder_status_t onTransact(AIBinder* /*binder*/, transaction_code_t code, const 
         case 52:  // getPsyWirelessTX
         case 53:  // getPsyWirelessTxVersion
         case 67:  // getWirelessDeviated
-        case 73:  // getWirelessTXEnable (String in V12)
             return replyString(out, "");
+        case 73:  // getWirelessTXEnable (String in V12; framework expects "true"/"false")
+            return replyString(out, "false");
         case 63:  // getWirelessAdapterPower
         case 64:  // getWirelessCapacity
         case 65:  // getWirelessChargePumpEn
