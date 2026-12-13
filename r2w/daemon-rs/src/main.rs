@@ -86,6 +86,7 @@ fn log_line(prio: c_int, msg: &str) {
 macro_rules! logd { ($($a:tt)*) => { log_line(3, &format!($($a)*)) } }
 macro_rules! logi { ($($a:tt)*) => { log_line(4, &format!($($a)*)) } }
 macro_rules! loge { ($($a:tt)*) => { log_line(6, &format!($($a)*)) } }
+macro_rules! logw { ($($a:tt)*) => { log_line(5, &format!($($a)*)) } }
 
 // ---------------------------------------------------------------------------
 // NDK sensor + looper API (libandroid)
@@ -281,7 +282,7 @@ unsafe impl Sync for Feeder {}
 struct Feeder {
     manager: *mut ASensorManager,
     looper: *mut ALooper,
-    queue: *mut ASensorEventQueue,
+    queue: Mutex<*mut ASensorEventQueue>,
     pickup: *const ASensor,
     motion: *const ASensor,
     stationary: *const ASensor,
@@ -322,7 +323,7 @@ impl Feeder {
             Some(Feeder {
                 manager,
                 looper,
-                queue,
+                queue: Mutex::new(queue),
                 pickup,
                 motion,
                 stationary,
@@ -336,39 +337,103 @@ impl Feeder {
         }
     }
 
-    fn set_wanted(&self, sensor: i32, on: bool) {
-        let mut st = self.state.lock().unwrap();
-        if sensor <= 0 || sensor as usize >= VS_COUNT {
-            return;
+    fn queue(&self) -> *mut ASensorEventQueue {
+        *self.queue.lock().unwrap()
+    }
+
+    /// Recreate the sensor event queue. Needed after sensorservice
+    /// restarts (it lives in system_server; a zygote restart kills
+    /// our queue's binder connection and enableSensor/getEvents on
+    /// the stale queue fail forever — observed on device: lift
+    /// wake died after a zygote restart until the daemon restarted).
+    /// The old queue is intentionally leaked, not destroyed: the
+    /// drain thread may be inside getEvents on it, and this path is
+    /// rare (one queue per sensorservice restart).
+    fn recreate_queue(&self) -> bool {
+        let wanted = self.state.lock().unwrap().wanted;
+        unsafe {
+            let new_q = ASensorManager_createEventQueue(
+                self.manager,
+                self.looper,
+                LOOPER_IDENT,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            );
+            if new_q.is_null() {
+                // The ASensorManager singleton's binder to the (restarted)
+                // sensorservice is dead for this process's lifetime;
+                // createEventQueue DEAD_OBJECTs forever. Exit instead:
+                // the module supervisor loop / init respawns a fresh
+                // daemon with a live manager.
+                loge!("sensor queue recreate failed (DEAD_OBJECT); exiting for respawn");
+                std::process::exit(1);
+            }
+            *self.queue.lock().unwrap() = new_q;
+            if wanted[VS_PICKUP as usize] {
+                ASensorEventQueue_enableSensor(new_q, self.pickup);
+            }
+            if wanted[VS_AMD as usize] && !self.motion.is_null() && !self.stationary.is_null() {
+                ASensorEventQueue_enableSensor(new_q, self.motion);
+            }
+            logi!("sensor queue recreated (sensorservice restarted?)");
+            true
         }
-        if st.wanted[sensor as usize] == on {
-            return;
-        }
-        st.wanted[sensor as usize] = on;
+    }
+
+    /// Apply one wanted[] edge to the sensor queue (no state lock held).
+    fn apply_wanted(&self, sensor: i32, on: bool) {
         unsafe {
             match sensor {
                 VS_PICKUP => {
+                    let q = self.queue();
                     if on {
-                        st.pickup_enabled_at = Some(Instant::now());
-                        st.last_pickup_sent = -1.0;
-                        ASensorEventQueue_enableSensor(self.queue, self.pickup);
+                        st_reset_pickup_guard(self);
+                        // Recreate unconditionally on enable: a queue
+                        // left over from a previous sensorservice
+                        // incarnation (zygote restart) accepts
+                        // enableSensor locally (rc=0) but never delivers
+                        // events, so rc checks alone cannot detect it.
+                        // Enable edges are rare (once per doze entry).
+                        self.recreate_queue();
                     } else {
-                        ASensorEventQueue_disableSensor(self.queue, self.pickup);
+                        ASensorEventQueue_disableSensor(q, self.pickup);
                     }
                 }
                 VS_AMD => {
                     if !self.motion.is_null() && !self.stationary.is_null() {
-                        ASensorEventQueue_disableSensor(self.queue, self.motion);
-                        ASensorEventQueue_disableSensor(self.queue, self.stationary);
+                        let q = self.queue();
+                        ASensorEventQueue_disableSensor(q, self.motion);
+                        ASensorEventQueue_disableSensor(q, self.stationary);
                         if on {
                             // Motion/stationary are one-shot: arm motion first.
-                            ASensorEventQueue_enableSensor(self.queue, self.motion);
+                            // Fresh queue (see VS_PICKUP): recreate enables
+                            // motion on it via the wanted[] snapshot.
+                            self.recreate_queue();
                         }
                     }
                 }
                 _ => {}
             }
         }
+        fn st_reset_pickup_guard(f: &Feeder) {
+            let mut st = f.state.lock().unwrap();
+            st.pickup_enabled_at = Some(Instant::now());
+            st.last_pickup_sent = -1.0;
+        }
+    }
+
+    fn set_wanted(&self, sensor: i32, on: bool) {
+        if sensor <= 0 || sensor as usize >= VS_COUNT {
+            return;
+        }
+        {
+            let mut st = self.state.lock().unwrap();
+            if st.wanted[sensor as usize] == on {
+                return;
+            }
+            st.wanted[sensor as usize] = on;
+        }
+        self.apply_wanted(sensor, on);
     }
 
     fn send_event(&self, sensor: i32, value: f32, ts: i64) {
@@ -433,11 +498,19 @@ impl Feeder {
         unsafe {
             match sensor {
                 VS_PICKUP => {
-                    ASensorEventQueue_enableSensor(self.queue, self.pickup);
+                    let rc = ASensorEventQueue_enableSensor(self.queue(), self.pickup);
+                    if rc != 0 {
+                        logw!("enableSensor(pickup) on resync rc={rc}; recreating queue");
+                        self.recreate_queue();
+                    }
                 }
                 VS_AMD => {
                     if !self.motion.is_null() && !self.stationary.is_null() {
-                        ASensorEventQueue_enableSensor(self.queue, self.motion);
+                        let rc = ASensorEventQueue_enableSensor(self.queue(), self.motion);
+                        if rc != 0 {
+                            logw!("enableSensor(motion) on resync rc={rc}; recreating queue");
+                            self.recreate_queue();
+                        }
                     }
                 }
                 _ => {}
@@ -458,7 +531,7 @@ impl Feeder {
         }; 8];
         loop {
             let n = unsafe {
-                ASensorEventQueue_getEvents(self.queue, events.as_mut_ptr(), events.len())
+                ASensorEventQueue_getEvents(self.queue(), events.as_mut_ptr(), events.len())
             };
             if n <= 0 {
                 break;
@@ -501,8 +574,9 @@ impl Feeder {
                 }
                 self.send_event(VS_AMD, 2.0, ev.timestamp);
                 unsafe {
-                    ASensorEventQueue_disableSensor(self.queue, self.motion);
-                    ASensorEventQueue_enableSensor(self.queue, self.stationary);
+                    let q = self.queue();
+                    ASensorEventQueue_disableSensor(q, self.motion);
+                    ASensorEventQueue_enableSensor(q, self.stationary);
                 }
             }
             TYPE_STATIONARY_DETECT => {
@@ -514,8 +588,9 @@ impl Feeder {
                 }
                 self.send_event(VS_AMD, 1.0, ev.timestamp);
                 unsafe {
-                    ASensorEventQueue_disableSensor(self.queue, self.stationary);
-                    ASensorEventQueue_enableSensor(self.queue, self.motion);
+                    let q = self.queue();
+                    ASensorEventQueue_disableSensor(q, self.stationary);
+                    ASensorEventQueue_enableSensor(q, self.motion);
                 }
             }
             _ => {}
@@ -526,6 +601,7 @@ impl Feeder {
         let feeder = unsafe { std::mem::transmute::<&Feeder, &'static Feeder>(self) };
         std::thread::spawn(move || feeder.socket_loop());
         logi!("listening for pickup/motion events");
+        let mut tick = 0u32;
         loop {
             // Drain unconditionally after every poll cycle: with the NDK
             // queue the poll may report timeout/other conditions while
@@ -535,6 +611,21 @@ impl Feeder {
                 ALooper_pollOnce(500, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut())
             };
             self.drain_sensors();
+            // Sensorservice lives in system_server: a zygote restart
+            // silently kills our queue's binder connection (enable
+            // edges then fail). Re-check pickup enable ~every 5 s and
+            // recreate the queue when it went stale.
+            tick += 1;
+            if tick % 10 == 0 {
+                let wanted = self.state.lock().unwrap().wanted;
+                if wanted[VS_PICKUP as usize] {
+                    let rc = unsafe { ASensorEventQueue_enableSensor(self.queue(), self.pickup) };
+                    if rc != 0 {
+                        logw!("periodic enableSensor(pickup) rc={rc}; recreating queue");
+                        self.recreate_queue();
+                    }
+                }
+            }
         }
     }
 }
