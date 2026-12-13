@@ -31,11 +31,30 @@ for spec in "Gboard:/my_product/app/Gboard" "Via:/my_product/del-app/Via"; do
     [ -d "$src" ] || continue
     stage="/data/local/tmp/zz-myproduct/$name"
     mkdir -p /data/local/tmp/zz-myproduct 2>/dev/null
+    # Skip the re-copy when the staged APKs match the sources
+    # (stamp = "size mtime" of the first .apk found, recorded at
+    # stage time; the copy is ~200 MB and delayed every boot).
+    apk=$(ls "$src"/*.apk 2>/dev/null | head -1)
+    stamp=""
+    [ -n "$apk" ] && stamp=$(stat -c '%s %Y' "$apk" 2>/dev/null)
+    if [ -n "$stamp" ] && [ "$(cat "$stage/.stamp" 2>/dev/null)" = "$stamp" ]; then
+        mount --bind "$stage" "$src" 2>/dev/null
+        continue
+    fi
     rm -rf "$stage.new" 2>/dev/null
     cp -r "$src" "$stage.new" 2>/dev/null || continue
     chcon -R u:object_r:system_file:s0 "$stage.new" 2>/dev/null
+    [ -n "$stamp" ] && echo "$stamp" > "$stage.new/.stamp" 2>/dev/null
     rm -rf "$stage" 2>/dev/null
     mv "$stage.new" "$stage" 2>/dev/null || continue
     mount --bind "$stage" "$src" 2>/dev/null
 done
+
+# Flip to enforcing now (late-fs stage, after every module's
+# post-fs-data overlays and our binds, before class hal starts):
+# the kernel cmdline boots permissive, and the permissive-window
+# AVC flood (audit logging of every first-time denial during
+# service init) visibly lags the boot animation. service.sh
+# re-asserts setenforce 1 as a backstop.
+setenforce 1
 exit 0
