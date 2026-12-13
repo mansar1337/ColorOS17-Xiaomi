@@ -2144,17 +2144,27 @@ int mfp_shim_cb_ex_on_engineering_info(uint64_t handle, uint32_t length,
 // TouchFeature client (BpHw virtual calls, as in the original daemon)
 typedef vendor::xiaomi::hw::touchfeature::V1_0::ITouchFeature TouchFeature;
 
+// NOTE: never cache a null lookup. This process can start before
+// the Xiaomi touchfeature service registers (observed on device:
+// the touch stub starts ~100 ms before touchfeature_v2-hal), and
+// caching that first null made every setModeValue fail with -1
+// for the whole boot (double-tap-to-wake dead). Retry the lookup
+// until it succeeds; reset_touch_service() drops a cached handle
+// whose transact failed (service died/restarted).
+static android::sp<TouchFeature> g_touch_svc;
+
 static android::sp<TouchFeature> get_touch_service() {
-    static android::sp<TouchFeature> svc;
-    static bool init = false;
-    if (!init) {
-        init = true;
+    if (!g_touch_svc.get()) {
         alignas(8) uint8_t buf[32];
         make_short_std_string(buf, "default");
-        svc = TouchFeature::tryGetService(
+        g_touch_svc = TouchFeature::tryGetService(
             *reinterpret_cast<std::__1::string*>(buf), false);
     }
-    return svc;
+    return g_touch_svc;
+}
+
+static void reset_touch_service() {
+    g_touch_svc = android::sp<TouchFeature>(nullptr);
 }
 
 // Fabricated hidl_death_recipient (vtable layout from the original
@@ -2235,7 +2245,7 @@ int mfp_shim_touch_get_mode_value(int32_t mode) {
     alignas(8) uint8_t ret[64];
     memset(ret, 0, sizeof(ret));
     call_hidden(fn, ret, svc.get(), 0, mode);
-    if (*(int32_t*)ret != 0) return -1000;
+    if (*(int32_t*)ret != 0) { reset_touch_service(); return -1000; }
     return *(int32_t*)(ret + 36);
 }
 
@@ -2248,7 +2258,7 @@ int mfp_shim_touch_set_mode_value(int32_t mode, int32_t value) {
     alignas(8) uint8_t ret[64];
     memset(ret, 0, sizeof(ret));
     call_hidden(fn, ret, svc.get(), 0, mode, value);
-    if (*(int32_t*)ret != 0) return -1;
+    if (*(int32_t*)ret != 0) { reset_touch_service(); return -1; }
     return *(int32_t*)(ret + 36);
 }
 
