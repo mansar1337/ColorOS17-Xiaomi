@@ -1,0 +1,6 @@
+id=oplus_charger_hal
+name=OPlus charger HAL for Xiaomi hardware (test)
+version=1.0
+versionCode=1
+author=ColorOS17-Xiaomi charger branch
+description=Registers vendor.oplus.hardware.charger.ICharger/default (V12) backed by Xiaomi qcom-battery/psy sysfs. Stops the V3 transplant service.

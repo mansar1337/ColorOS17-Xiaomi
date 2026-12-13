@@ -1,0 +1,16 @@
+service oplus_charger_hal_service /odm/bin/hw/vendor.oplus.hardware.charger-V12-service
+    interface aidl vendor.oplus.hardware.charger.ICharger/default
+    class hal
+    user system
+    group system
+    seclabel u:r:vendor_mfp-daemon:s0
+
+on post-fs-data
+    mkdir /data/vendor/battery 0771 system system
+    # Xiaomi vermeer writable nodes used by the HAL (see charger/README.md)
+    chown system system /sys/class/qcom-battery/smart_chg
+    chmod 0660 /sys/class/qcom-battery/smart_chg
+    chown system system /sys/class/qcom-battery/night_charging
+    chmod 0660 /sys/class/qcom-battery/night_charging
+    chown system system /sys/class/power_supply/battery/charge_control_limit
+    chmod 0664 /sys/class/power_supply/battery/charge_control_limit

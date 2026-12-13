@@ -1,0 +1,4 @@
+hal/lib/
+hal/charger-hal
+module/bin/charger-hal
+*.zip
