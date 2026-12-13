@@ -26,9 +26,13 @@ only the AOD topic; see `main` for the combined tree and `fod` /
   init never triggers it) writes `aod_to_normal[16]=1` +
   `doze_state[26]=0`, restoring normal brightness/FPS after
   deep-doze wake.
-- **boot-completed.sh**: OPlus AOD secure settings (capability
+- **Boot-time AOD secure settings in the HAL itself**
+  (`src/aod_settings.rs`, spawned from the service main): a
+  thread waits for `sys.boot_completed`, then applies the OPlus
+  AOD secure settings via `/system/bin/settings` — capability
   gates forced every boot, preferences only when absent,
-  full-screen AOD off by default).
+  full-screen AOD off by default, display-mode keys untouched.
+  (Replaces the former `ksu-module/boot-completed.sh`.)
 
 Verified on device (Redmi K70 / vermeer, ColorOS 17 DSU): AOD lit
 in doze, no boot flicker, correct brightness/FPS after deep-doze

@@ -12,8 +12,18 @@ fi
 
 # Start the displaypanel HAL from its original OPlus path (installed
 # by post-fs-data.sh overlays, or directly from the module dir).
+# The image rc may already run it as `system`; a system-uid native
+# process cannot write secure settings (see src/aod_settings.rs),
+# so restart it as root from here. On images whose rc already says
+# `user root` this stop+relaunch is a harmless no-op identity-wise.
 HALBIN=/odm/bin/hw
 [ -x "$HALBIN/vendor.oplus.hardware.displaypanelfeature@1.0-service" ] || HALBIN="$MODDIR"
+stop displaypanelfeature-1-0 >/dev/null 2>&1
+i=0
+while pgrep -f displaypanelfeature@1.0-service >/dev/null 2>&1 && [ $i -lt 10 ]; do
+    sleep 1
+    i=$((i + 1))
+done
 pgrep -f displaypanelfeature@1.0-service >/dev/null 2>&1 || \
     nohup "$HALBIN/vendor.oplus.hardware.displaypanelfeature@1.0-service" \
         >/data/local/tmp/displaypanel-hal.log 2>&1 &

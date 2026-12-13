@@ -7,6 +7,10 @@
 use std::sync::Arc;
 
 fn main() -> std::process::ExitCode {
+    // Apply the OPlus AOD secure settings once boot completes
+    // (formerly ksu-module/boot-completed.sh; waits for
+    // sys.boot_completed internally).
+    mfp_daemon_rs_vndk33::aod_settings::spawn_boot_thread();
     let runtime = mfp_daemon_rs_vndk33::default_runtime();
     runtime.configure_rpc_threadpool(1, true);
     // Display monitor (brightness_clone events drive the doze-exit

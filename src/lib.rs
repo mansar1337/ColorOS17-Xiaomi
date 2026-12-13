@@ -3,6 +3,7 @@
 //! lives in the `fod` project; this crate only carries the panel /
 //! touch HAL logic and its shim bindings.
 
+pub mod aod_settings;
 pub mod biometrics;
 pub mod display;
 pub mod display_panel;

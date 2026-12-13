@@ -1,5 +1,9 @@
 service displaypanelfeature-1-0 /odm/bin/hw/vendor.oplus.hardware.displaypanelfeature@1.0-service
     class hal animation
-    user system
+    # root (like the touchfeature HAL in this tree): the boot
+    # settings thread shells out to `settings put`, and a native
+    # system-uid caller has no package attribution, which makes
+    # SettingsProvider NPE in its AppOps package check.
+    user root
     group system
     seclabel u:r:vendor_mfp-daemon:s0
