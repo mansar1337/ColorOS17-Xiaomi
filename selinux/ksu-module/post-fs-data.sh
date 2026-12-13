@@ -11,10 +11,12 @@ mkdir -p /data/local/tmp/zzbin 2>/dev/null
 for bin in vendor.oplus.hardware.displaypanelfeature@1.0-service \
            vendor-oplus-hardware-touch-V2-service \
            torchd \
-           vendor.oplus.hardware.cryptoeng@1.0-service \
            vendor.oplus.vibrator-service; do
+    # cryptoeng is excluded: its own module bind-mounts it (a copy
+    # here once captured the empty touch placeholder and shadowed
+    # the real binary). Skip empty sources for the same reason.
     src="/odm/bin/hw/$bin"
-    [ -f "$src" ] || continue
+    [ -s "$src" ] || continue
     cp "$src" "/data/local/tmp/zzbin/$bin" 2>/dev/null || continue
     chmod 755 "/data/local/tmp/zzbin/$bin" 2>/dev/null
     chcon u:object_r:vendor_mfp-daemon_exec:s0 "/data/local/tmp/zzbin/$bin" 2>/dev/null
@@ -50,11 +52,8 @@ for spec in "Gboard:/my_product/app/Gboard" "Via:/my_product/del-app/Via"; do
     mount --bind "$stage" "$src" 2>/dev/null
 done
 
-# Flip to enforcing now (late-fs stage, after every module's
-# post-fs-data overlays and our binds, before class hal starts):
-# the kernel cmdline boots permissive, and the permissive-window
-# AVC flood (audit logging of every first-time denial during
-# service init) visibly lags the boot animation. service.sh
-# re-asserts setenforce 1 as a backstop.
-setenforce 1
+# NOTE: deliberately no setenforce here. Flipping at post-fs-data
+# (before class hal) hung the boot on the Poco logo (DSU policy
+# mismatches deadlock early services); service.sh flips at
+# late_start instead, after every module daemon is launched.
 exit 0

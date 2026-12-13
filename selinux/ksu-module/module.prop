@@ -1,6 +1,6 @@
 id=zz_coloros17_selinux
 name=ColorOS17 Xiaomi SELinux Enforcing
-version=1.0.5
-versionCode=6
+version=1.0.7
+versionCode=8
 author=ColorOS17-Xiaomi
 description=Enforcing-mode support for the ColorOS17-Xiaomi port: sepolicy rules for our HAL services/domains, exec relabel bind-mounts for odm HAL binaries, system_file staging for user APKs in /my_product, and setenforce 1 at late_start (kernel cmdline boots permissive).
