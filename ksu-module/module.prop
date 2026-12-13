@@ -1,6 +1,6 @@
 id=coloros17_xiaomi_dt2w
 name=ColorOS17 Xiaomi DT2W HAL (touch)
-version=1.0.0
-versionCode=1
+version=1.0.2
+versionCode=3
 author=ColorOS17-Xiaomi
 description=OPlus IOplusTouch HAL adapted to the Xiaomi vendor (TouchFeature doubletap/singletap enables), for ColorOS 17 DSU over stock vermeer vendor. Deploy alongside the fod module.
