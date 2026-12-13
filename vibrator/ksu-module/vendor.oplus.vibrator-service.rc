@@ -1,0 +1,6 @@
+service vendor.oplus.vibrator /odm/bin/hw/vendor.oplus.vibrator-service
+    class hal
+    user system
+    group system
+    seclabel u:r:vendor_mfp-daemon:s0
+    interface aidl android.hardware.vibrator.IVibrator/default

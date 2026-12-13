@@ -1,0 +1,57 @@
+# ColorOS17-Xiaomi — vibrator (O-Haptics bridge)
+
+OnePlus O-Haptics (touch haptics, soft/default touch style, intensity,
+RichTap HE via Xiaomi's AAC engine) on the Xiaomi vermeer vibrator HAL,
+for the ColorOS 17 DSU over the stock HyperOS vendor.
+
+## Reference work
+
+The bridge service and the OnePlus waveform library come from
+https://github.com/nischay12089/Oplus-vibrator-feature
+(pinned at commit `29c10383f70ce6a786487017eb671e9491f184a5` in
+`build-module.sh`). Nothing in the framework or in Xiaomi's HAL is
+patched: the bridge registers `android.hardware.vibrator.IVibrator/default`
+like OnePlus' `vendor.oplus.vibrator` does, translates the OnePlus
+calling convention (`setAmplitude(1 + strength/2400)` side channel,
+`setAmplitude(10000/10001)` touch style) into Xiaomi's
+`IVibratorExt.setAmplitudeExt`, serves `IOplusVibrator` V2 (RichTap HE
+decoded into Xiaomi `IVibratorExt.play` events), and forwards
+everything else to the stock `vendor.xiaomi.hardware.vibratorfeature`
+HAL, which stays the motor backend (QTI hv-haptics on vermeer).
+
+## Integration
+
+KernelSU module (`ksu-module/`, interim delivery until the DSU image
+is rebuilt from the tree):
+
+- `post-fs-data.sh` overlays the bridge binary + rc into
+  `/odm/bin/hw`/`/odm/etc/init`, the OnePlus waveform library
+  (176 `*_RTP.bin`) over `/odm/firmware`, and the luxun feature flag
+  (`oplus.software.vibrator_luxunvibrator`, enables power-key and
+  COUI widget haptics) over `/my_product/etc/permissions`.
+- `service.sh` launches the bridge and restarts zygote once (the
+  framework caches the stock binder at boot; after the integrated
+  rc lands in the image this restart is unnecessary).
+
+Tree integration (already applied in `redmik70-os4` + cos17):
+
+- `odm/bin/hw/vendor.oplus.vibrator-service` + `odm/etc/init` rc
+  (`class hal`, starts alongside the Xiaomi HAL and wins
+  `IVibrator/default` before system_server grabs it);
+- `odm/firmware`: OnePlus waveforms replace same-id Xiaomi RTP files
+  at the root (Xiaomi HAL resolves effects by numeric id prefix);
+- cos17 `my_product/etc/permissions/oplus.feature.android.xml`:
+  luxun feature added.
+
+## Build the module
+
+```sh
+vibrator/build-module.sh   # clones upstream at the pinned commit,
+                           # builds the bridge with the NDK, zips
+                           # vibrator/dist/oplus-vibrator-module.zip
+```
+
+Verified on device (Redmi K70 / vermeer, ColorOS 17 DSU): bridge owns
+`IVibrator/default`, framework haptics arrive translated
+(`setAmplitudeExt` in the Xiaomi HAL log), soft style id 1001 and
+default id 1 open the OnePlus waveforms from `/odm/firmware`.
