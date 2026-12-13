@@ -1,0 +1,15 @@
+[package]
+name = "r2w-bridged"
+version = "1.0.0"
+edition = "2021"
+description = "Rust feeder daemon for the R2W multi-HAL sub-HAL: translates xiaomi.sensor.pickup / motion_detect / stationary_detect events into the OnePlus pick_up_motion / amd_oplus conventions (reference work: https://github.com/nischay12089/oplus-sensor-bridge)"
+license = "ISC"
+
+[[bin]]
+name = "r2w-bridged"
+path = "src/main.rs"
+
+[profile.release]
+strip = true
+opt-level = 2
+panic = "abort"
