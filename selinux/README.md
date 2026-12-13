@@ -52,14 +52,16 @@ entries), and `system_file` contexts for
 `/system/my_product/del-app/Via(/.*)?` in cos17
 `config/system_file_contexts`.
 
-Variant A (no module, in-tree) is also applied there:
-`vendor/etc/selinux/vendor_sepolicy.cil` carries a
-"ColorOS17-Xiaomi port (enforcing)" section with the same rules
-translated to CIL (`_33_0` platform suffixes; `ksu`-domain rules
-and the rild/oppo-prop/allocator rules whose types don't resolve
-from vendor policy alone stay runtime-only in `sepolicy.rule`),
-and `odm/etc/init/zz-selinux.rc` flips `setenforce 1` at
-late_start. Kernel-cmdline enforcing was tried (patched
+Variant A (no module, in-tree) is partially applied there:
+`odm/etc/init/zz-selinux.rc` flips `setenforce 1` at late_start.
+The translated rules section for `vendor_sepolicy.cil` is kept
+in `cil-section-removed.txt`: shipping it made DSU boot fall to
+fastboot — it violates plat neverallows (notably the
+`shell (process (transition))` neverallow against our
+vendor_mfp-daemon -> shell transition for the AOD settings exec).
+Re-add it in batches (secilc-validated, no shell transition —
+use `execute_no_trans` there) once the rebuilt image is verified;
+until then the rules ship via this module's `sepolicy.rule`. Kernel-cmdline enforcing was tried (patched
 `vendor_boot` cmdline `androidboot.selinux=enforcing`, flashed,
 boot hung on the logo, restored from backup): early-service
 policy mismatches deadlock the boot long before late_start, so
