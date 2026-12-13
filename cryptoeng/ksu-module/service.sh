@@ -8,7 +8,7 @@ fi
 # Start the cryptoeng HAL as the system user (its store files must
 # stay system-owned for the integrated init service later).
 HALBIN=/odm/bin/hw/vendor.oplus.hardware.cryptoeng@1.0-service
-if [ ! -x "$HALBIN" ]; then
+if [ ! -s "$HALBIN" ]; then
     # Fallback: the system user cannot traverse /data/adb, so stage
     # a world-accessible copy instead of exec'ing from the module dir.
     cp "$MODDIR/vendor.oplus.hardware.cryptoeng@1.0-service" /data/local/tmp/cryptoeng-svc 2>/dev/null
