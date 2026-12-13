@@ -37,6 +37,7 @@ fi
 if [ -d /odm/firmware ]; then
     mkdir -p /data/local/tmp/halroot_vib/fw_upper /data/local/tmp/halroot_vib/fw_work
     cp "$MODDIR"/firmware/*.bin /data/local/tmp/halroot_vib/fw_upper/ 2>/dev/null
+    chcon -R u:object_r:vendor_firmware_file:s0 /data/local/tmp/halroot_vib/fw_upper 2>/dev/null
     mount -t overlay overlay \
         -o lowerdir=/odm/firmware,upperdir=/data/local/tmp/halroot_vib/fw_upper,workdir=/data/local/tmp/halroot_vib/fw_work \
         /odm/firmware 2>/dev/null
