@@ -12,11 +12,13 @@
 > OnePlus calling convention into Xiaomi `IVibratorExt` calls on
 > top of the stock `vendor.xiaomi.hardware.vibratorfeature` HAL)
 > and the OnePlus waveform library (`*_RTP.bin`) originate there.
-> **This topic is our integration of that work for vermeer**
-> (module packaging and overlays in `ksu-module/`, the x1.5 gain
-> patch in `patches/bridge-gain.patch`, the tree drop-in under
-> `redmik70-os4/odm` + cos17, built by `build-module.sh` from the
-> pinned upstream commit). All credit for the original bridge
+> **We do not ship our own version of the bridge: this is
+> Nischay's bridge slightly modified.** The only code change on
+> top of the pinned upstream is `patches/bridge-gain.patch`
+> (x1.5 gains); everything else is packaging (module overlays in
+> `ksu-module/`, the tree drop-in under `redmik70-os4/odm` + cos17,
+> built by `build-module.sh` from the pinned upstream commit).
+> All credit for the original bridge
 > idea, logic and waveform library:
 > **https://github.com/nischay12089/Oplus-vibrator-feature**.
 

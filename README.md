@@ -1,3 +1,19 @@
+> ## ⚠️ NOT OUR OWN WORK — TAKEN FROM
+>
+> # https://github.com/nischay12089/Oplus-vibrator-feature
+>
+> **This branch does not contain our own vibrator implementation.**
+> The O-Haptics bridge service and the OnePlus waveform library
+> are taken from the
+> [nischay12089/Oplus-vibrator-feature](https://github.com/nischay12089/Oplus-vibrator-feature)
+> repository by Nischay_12089, and used **slightly modified**:
+> the only code change on top of the pinned upstream bridge is
+> `vibrator/patches/bridge-gain.patch` (x1.5 gains). Everything
+> else here is packaging (KernelSU module overlays, tree drop-in,
+> luxun feature flag). All credit for the bridge idea, logic and
+> waveform library:
+> **https://github.com/nischay12089/Oplus-vibrator-feature**.
+
 # ColorOS17-Xiaomi
 
 Port fixes for running the Xiaomi `mfp-daemon` rewrite
@@ -12,10 +28,11 @@ vendor on a ColorOS 17 DSU system image — split by topic.
 | `fod/` (branch `fod`) | Fingerprint capture: disp_param `local_hbm[09]` highlight re-armed per touch so every enroll capture lights; sensor-list load fix (base) |
 | `aod/` (branch `aod`) | AOD & lockscreen colors as a standalone HAL binary (`vendor.oplus.hardware.displaypanelfeature@1.0-service`): minimal display-panel stub (179 calibrate, 211 fpType=272 bits 8\|4, no bit2), doze_brightness node armed at startup + doze-episode guard, `aod_to_normal` restore on wake, AOD secure settings via `boot-completed.sh`, full-screen AOD off by default |
 | `dt2w/` (branch `dt2w`) | Double-tap-to-wake as a standalone HAL binary (`vendor-oplus-hardware-touch-V2-service`): TouchFeature mode 14 (double) / 34 (single) enables + `IOplusTouch` AIDL stub translating `touchWriteNodeFile(flag=1)` to mode 14 |
+| `vibrator/` (branch `vibrator`) | OnePlus O-Haptics bridge over the stock Xiaomi vibrator HAL (from https://github.com/nischay12089/Oplus-vibrator-feature — see the signed attribution block in `vibrator/README.md`): front-end `IVibrator/default` + `IOPlusVibrator` translating the OnePlus amplitude/touch-style side channels and RichTap HE into `IVibratorExt` calls, gains boosted x1.5 (Xiaomi HAL clamps to the 1.0 motor ceiling), OnePlus waveform library in `/odm/firmware`, luxun feature flag for widget/power-key haptics |
 | `flash/` (branch `flash`) | Flashlight brightness slider: `torchd` daemon listens to cameraserver torch callbacks and programs the PMIC torch channel with a real current per QS step (56/113/225/450 mA), instead of the HAL's 13 mA floor for every step |
 | `dsu-module/` | DSU toggle KernelSU module (shared infra, installed in stock or DSU): re-arms `gsi_tool enable` on every DSU boot; Action button switches DSU <-> stock with reboot |
 
-Each topic also lives on its own branch (`fod`, `aod`, `dt2w`, `flash`)
+Each topic also lives on its own branch (`fod`, `aod`, `dt2w`, `flash`, `vibrator`)
 containing only that topic's changes on top of the shared base
 commit (machine build config in `.cargo/config.toml`, DSU
 autoboot scripts, shim sensor-list fix). Folders on `main` are
