@@ -1,0 +1,6 @@
+id=qspmhalfix
+name=QSPM HAL AIDL bridge (qspmhalfix)
+version=1.0
+versionCode=1
+author=local test
+description=Registers vendor.qti.qspmhal.IQspmhal/default AIDL service bridging to stock HIDL vendor.qti.qspmhal@1.0, stopping ColorOS system_server lazy-start spam on Xiaomi vendor (vermeer).
