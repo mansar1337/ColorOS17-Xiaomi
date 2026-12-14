@@ -1,0 +1,15 @@
+[package]
+name = "touch480d"
+version = "0.1.0"
+edition = "2021"
+description = "Goodix touch 480Hz report-rate applier for vermeer: sets driver sysfs maxima and drives the stock TouchFeature THP daemon (game mode + report rate 480) in-process"
+license = "ISC"
+
+[[bin]]
+name = "touch480d"
+path = "src/main.rs"
+
+[profile.release]
+strip = true
+opt-level = 2
+panic = "abort"

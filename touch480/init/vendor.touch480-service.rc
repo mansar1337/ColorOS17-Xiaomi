@@ -1,0 +1,8 @@
+# touch480d: forcesGoodix touch report rate to the 480 Hz tier.
+# Install binary at /odm/bin/hw/touch480d. Reuses the vendor_mfp-daemon
+# label so existing policy applies (same model as the other HALs here).
+service vendor.touch480 /odm/bin/hw/touch480d
+    class hal
+    user system
+    group system input
+    seclabel u:r:vendor_mfp-daemon:s0

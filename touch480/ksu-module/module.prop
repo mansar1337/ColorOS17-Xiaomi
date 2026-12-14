@@ -1,0 +1,6 @@
+id=touch480
+name=Goodix touch 480Hz report rate
+version=1.0
+versionCode=1
+author=ColorOS17-Xiaomi
+description=Sets goodix_ts to 480HZ (sysfs maxima) and drives the stock TouchFeature THP daemon into game-mode report rate 480 via in-process thp_daemon_cmd_process. Measured evdev report ~470Hz while daemon lives, ~240Hz stock/DSU baseline.
